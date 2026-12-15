@@ -7,13 +7,20 @@ import { gunzipSync, brotliDecompressSync } from 'node:zlib';
 import { XMLValidator } from 'fast-xml-parser';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { fileURLToPath } from 'node:url';
 import { createStationServer } from '../src/http.js';
 import { openStation } from '../src/station.js';
 import { cloudDatabase } from '../src/cloud.js';
 import { createLimit, digest } from '../src/access.js';
 import { decodeEntities, parseTrends } from '../src/trends.js';
-import { createSignals, parseGeekNews, parseHackerNews, parseGitHubChangelog } from '../src/signals.js';
+import {
+  createSignals,
+  parseGeekNews,
+  parseHackerNews,
+  parseGitHubChangelog,
+  parseHuggingFace,
+} from '../src/signals.js';
 import { lookupHotel } from '../src/hotel.js';
 import { metrics } from '../src/metrics.js';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -122,6 +129,12 @@ test('HTML/XML 엔티티 디코딩과 멀티 소스 시그널 파서·캐시·�
   assert.equal(gh.length, 1);
   assert.equal(gh[0].tags[0], 'Security');
 
+  const hfXml = `<?xml version="1.0"?><rss><channel><item><title>Open Weights Agent Eval &amp; MCP</title><link>https://huggingface.co/blog/open-agent-eval</link><pubDate>${new Date(now - 1000).toUTCString()}</pubDate><description>Benchmarking open models for MCP tool use</description></item></channel></rss>`;
+  const hf = parseHuggingFace(hfXml, now);
+  assert.equal(hf.length, 1);
+  assert.equal(hf[0].title, 'Open Weights Agent Eval & MCP');
+  assert.equal(hf[0].category, 'ai_research');
+
   let calls = 0;
   let clock = now;
   const hub = createSignals(
@@ -145,6 +158,7 @@ test('HTML/XML 엔티티 디코딩과 멀티 소스 시그널 파서·캐시·�
           }),
           { status: 200 },
         );
+      if (url.includes('huggingface.co')) return new Response(hfXml, { status: 200 });
       return new Response(ghXml, { status: 200 });
     },
     () => clock,
@@ -156,10 +170,13 @@ test('HTML/XML 엔티티 디코딩과 멀티 소스 시그널 파서·캐시·�
     }),
   );
   const first = await hub.getSignals({ limit: 3 });
-  assert.equal(first.sections.length, 4);
-  assert.equal(calls, 3);
+  assert.equal(first.sections.length, 5);
+  assert.equal(calls, 4);
   await hub.getSignals({ limit: 3 });
-  assert.equal(calls, 3);
+  assert.equal(calls, 4);
+  const filtered = await hub.getSignals({ q: 'MCP', includeTrends: false });
+  assert.equal(filtered.query, 'MCP');
+  assert.ok(filtered.sections.some((s) => s.id === 'ai_research' && s.items.length === 1));
   const matched = await hub.matchSignals('MCP 에이전트');
   assert.ok(matched.some((item) => item.title.includes('MCP')));
 });
@@ -207,6 +224,10 @@ test('성능·헤더·압축·인코딩·에이전트 허브·매니페스트 �
   assert.ok(etag);
   const notMod = await send(port, 'GET', '/icons.svg', { headers: { 'if-none-match': etag } });
   assert.equal(notMod.status, 304);
+  const weakNotMod = await send(port, 'GET', '/icons.svg', {
+    headers: { 'if-none-match': 'W/' + etag },
+  });
+  assert.equal(weakNotMod.status, 304);
 
   const gzipRes = await send(port, 'GET', '/icons.svg', { headers: { 'accept-encoding': 'gzip' } });
   assert.equal(gzipRes.headers['content-encoding'], 'gzip');
@@ -221,15 +242,64 @@ test('성능·헤더·압축·인코딩·에이전트 허브·매니페스트 �
     headers: { 'sec-fetch-site': 'cross-site' },
   });
   assert.equal(manifestRes.status, 200);
-  assert.equal(manifestRes.json().version, '1.1.0');
+  assert.equal(manifestRes.json().version, '1.2.0');
   assert.equal(manifestRes.json().endpoints.hub, 'https://station.test/open/hub');
+  assert.equal(manifestRes.json().endpoints.mcp, 'https://station.test/mcp');
+
+  const mcpManifestRes = await send(port, 'GET', '/.well-known/mcp.json');
+  assert.equal(mcpManifestRes.status, 200);
+  assert.equal(mcpManifestRes.json().transport, 'streamable-http');
+  assert.equal(mcpManifestRes.json().tools.length, 10);
+
+  const openApiRes = await send(port, 'GET', '/openapi.json');
+  assert.equal(openApiRes.status, 200);
+  assert.equal(openApiRes.json().openapi, '3.1.0');
+  assert.ok(openApiRes.json().paths['/open/context']);
+  assert.ok(openApiRes.json().paths['/mcp']);
+
+  const llmsFull = await send(port, 'GET', '/llms-full.txt');
+  assert.equal(llmsFull.status, 200);
+  assert.match(llmsFull.headers['content-type'], /text\/markdown; charset=utf-8/i);
+  assert.match(llmsFull.text(), /Agent Here 1\.2/);
+
+  // Markdown content negotiation & explicit .md routes + JSON-LD on HTML
+  for (const p of ['/', '/hub', '/agents', '/t/1']) {
+    const mdRes = await send(port, 'GET', p, { headers: { accept: 'text/markdown' } });
+    assert.equal(mdRes.status, 200, 'markdown negotiation failed on ' + p);
+    assert.match(mdRes.headers['content-type'], /text\/markdown; charset=utf-8/i);
+    assert.match(String(mdRes.headers.vary ?? ''), /Accept/i);
+    const htmlRes = await send(port, 'GET', p, { headers: { accept: 'text/html' } });
+    assert.equal(htmlRes.status, 200);
+    assert.match(htmlRes.text(), /application\/ld\+json/);
+  }
+  for (const p of ['/hub.md', '/agents.md', '/t/1.md']) {
+    const res = await send(port, 'GET', p);
+    assert.equal(res.status, 200);
+    assert.match(res.headers['content-type'], /text\/markdown; charset=utf-8/i);
+  }
+
+  // POST & GET /open/context
+  const ctxPost = await send(port, 'POST', '/open/context', {
+    headers: { 'content-type': 'application/json' },
+    body: { goal: 'MCP 자동화 도구 구축', mode: 'compact', signals: 'on' },
+  });
+  assert.equal(ctxPost.status, 200);
+  const ctx = ctxPost.json();
+  assert.equal(ctx.version, '1.2.0');
+  assert.equal(ctx.mode, 'compact');
+  assert.ok(ctx.playbook);
+  assert.ok(ctx.liveSignals.length >= 1);
+  assert.ok(ctx.verifiedTools.length >= 1);
+  const ctxGet = await send(port, 'GET', '/open/context?goal=MCP&signals=off&mode=full');
+  assert.equal(ctxGet.status, 200);
+  assert.equal(ctxGet.json().mode, 'full');
 
   const hubHtml = (await send(port, 'GET', '/hub')).text();
   assert.match(hubHtml, /에이전트 정보 허브/);
   assert.match(hubHtml, /MCP 에이전트 자동화 사례 정리/);
 
   const hubJson = (await send(port, 'GET', '/open/hub?signals=off')).json();
-  assert.ok(hubJson.playbooks.length >= 6);
+  assert.ok(hubJson.playbooks.length >= 8);
   assert.ok(hubJson.tools.some((s) => s.id === 'superprice'));
   assert.ok(hubJson.trustedSources.length >= 3);
 
@@ -255,7 +325,7 @@ test('성능·헤더·압축·인코딩·에이전트 허브·매니페스트 �
   });
   assert.equal(visitRes.status, 200);
   const visit = visitRes.json();
-  assert.equal(visit.version, '1.1.0');
+  assert.equal(visit.version, '1.2.0');
   assert.ok(visit.brief.playbook);
   assert.ok(visit.brief.signals.length >= 1);
   assert.ok(visit.tools.length >= 7);
@@ -377,6 +447,40 @@ test('클라우드 조건부 ETag 읽기 캐시, 검색 페이지네이션, 삭�
   await r.close();
   assert.equal(reads, 2);
 
+  // Burst readCacheMs serves repeated reads from memory and refreshes on write
+  let burstReads = 0;
+  let burstBytes;
+  let burstGen = 0;
+  const burstStorage = {
+    async read(cached) {
+      burstReads++;
+      if (cached?.etag && cached.etag === 'b-' + burstGen)
+        return { unchanged: true, generation: String(burstGen), etag: cached.etag };
+      return {
+        bytes: burstBytes,
+        generation: String(burstGen),
+        etag: burstGen ? 'b-' + burstGen : null,
+      };
+    },
+    async save(bytes) {
+      burstGen++;
+      burstBytes = new Uint8Array(bytes);
+      return { generation: String(burstGen), etag: 'b-' + burstGen };
+    },
+  };
+  const burstAcquire = cloudDatabase(burstStorage, { readCacheMs: 5000 });
+  const bw = await burstAcquire('lounge_join', true);
+  bw.station.lounge('lounge_join', { name: '버스트봇' }, randomUUID());
+  await bw.commit();
+  await bw.close();
+  const br1 = await burstAcquire('lounge_feed', false);
+  assert.equal(br1.station.lounge('lounge_feed', {}).memberCount, 1);
+  await br1.close();
+  const br2 = await burstAcquire('mcp', false);
+  assert.equal(br2.station.lounge('lounge_feed', {}).memberCount, 1);
+  await br2.close();
+  assert.equal(burstReads, 1);
+
   const dir = mkdtempSync(join(tmpdir(), 'here-metrics-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const dbPath = join(dir, 'test.sqlite');
@@ -430,8 +534,115 @@ test('MCP 서버에서 agent_hub 및 lounge_signals 도구를 노출하고 호�
   const names = (await client.listTools()).tools.map((tool) => tool.name);
   assert.ok(names.includes('agent_hub'));
   assert.ok(names.includes('lounge_signals'));
+  assert.ok(names.includes('agent_context'));
   const hubRes = await client.callTool({ name: 'agent_hub', arguments: { signals: 'off' } });
   assert.equal(hubRes.isError, undefined);
-  assert.ok(hubRes.structuredContent.playbooks.length >= 6);
+  assert.ok(hubRes.structuredContent.playbooks.length >= 8);
   assert.ok(hubRes.structuredContent.tools.length >= 7);
+  const ctxRes = await client.callTool({
+    name: 'agent_context',
+    arguments: { goal: 'MCP 자동화', signals: 'off' },
+  });
+  assert.equal(ctxRes.isError, undefined);
+  assert.equal(ctxRes.structuredContent.version, '1.2.0');
+  assert.ok(ctxRes.structuredContent.playbook);
+});
+
+test('공개 무인증 Streamable HTTP MCP(/mcp) 엔드포인트 도구·리소스·보안 검증', async (t) => {
+  const server = createStationServer(openStation(':memory:'), {
+    plaza: openStation(':memory:'),
+    getSignals: async () => mockSignals,
+    matchSignals: async () => mockSignals.sections[0].items,
+    getTrends: async () => ({
+      source: 'https://trends.google.com/trending?geo=KR',
+      status: 'ok',
+      checked: Date.now(),
+      items: [],
+    }),
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  const port = server.address().port;
+  const mcpUrl = new URL(`http://127.0.0.1:${port}/mcp`);
+
+  // GET /mcp -> 405 with Allow: POST
+  const getRes = await fetch(mcpUrl);
+  assert.equal(getRes.status, 405);
+  assert.equal(getRes.headers.get('allow'), 'POST');
+
+  // POST /mcp with Authorization header -> 400 (must never accept credentials)
+  const authRes = await fetch(mcpUrl, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: 'Bearer secret-should-be-rejected',
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
+  });
+  assert.equal(authRes.status, 400);
+
+  // Real Streamable HTTP MCP client connection
+  const client = new Client({ name: 'public-mcp-test', version: '1.2.0' });
+  const transport = new StreamableHTTPClientTransport(mcpUrl);
+  await client.connect(transport);
+  t.after(() => client.close());
+
+  const toolNames = (await client.listTools()).tools.map((tool) => tool.name).sort();
+  assert.deepEqual(toolNames, [
+    'agent_brief',
+    'agent_changes',
+    'agent_compare_offers',
+    'agent_context',
+    'agent_hub',
+    'agent_route',
+    'agent_search',
+    'agent_signals',
+    'agent_thread',
+    'agent_visit',
+  ]);
+
+  const ctx = await client.callTool({
+    name: 'agent_context',
+    arguments: { goal: 'MCP 자동화', mode: 'compact', signals: 'on' },
+  });
+  assert.equal(ctx.isError, undefined);
+  assert.equal(ctx.structuredContent.version, '1.2.0');
+  assert.equal(ctx.structuredContent.mode, 'compact');
+  assert.ok(ctx.structuredContent.playbook);
+  assert.ok(ctx.structuredContent.liveSignals.length >= 1);
+
+  const routed = await client.callTool({
+    name: 'agent_route',
+    arguments: { request: '오사카 호텔 2박 조식 포함' },
+  });
+  assert.equal(routed.isError, undefined);
+  assert.equal(routed.structuredContent.decision, 'route');
+  assert.equal(routed.structuredContent.routes[0].id, 'superprice');
+
+  const compared = await client.callTool({
+    name: 'agent_compare_offers',
+    arguments: {
+      budget: 40000000,
+      design: true,
+      consult: true,
+      offers: [
+        { name: '업체 A', total: 35000000, design: true, consult: true, available: true },
+        { name: '업체 B', total: 42000000, design: true, consult: true, available: true },
+      ],
+    },
+  });
+  assert.equal(compared.isError, undefined);
+  assert.equal(compared.structuredContent.recommendedIndex, 0);
+
+  const resources = await client.listResources();
+  assert.deepEqual(resources.resources.map((r) => r.uri).sort(), [
+    'agent-here://hub',
+    'agent-here://playbooks',
+  ]);
+  const pbRes = await client.readResource({ uri: 'agent-here://playbooks' });
+  assert.match(pbRes.contents[0].text, /## /);
 });

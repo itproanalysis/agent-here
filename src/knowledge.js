@@ -147,16 +147,72 @@ export const playbooks = [
     sources: [
       { label: 'Model Context Protocol 공식 문서', url: 'https://modelcontextprotocol.io/' },
       {
-        label: 'Agent Here 이용 안내 (/llms.txt)',
-        url: 'https://agent-here-494756259429.asia-northeast3.run.app/llms.txt',
+        label: 'Agent Here 공개 MCP (/mcp)',
+        url: 'https://agent-here-494756259429.asia-northeast3.run.app/agents',
       },
+    ],
+  },
+  {
+    id: 'korea-launch-compliance',
+    topic: '/topics/revenue',
+    title: '한국 서비스 출시 · 약관 · 개인정보 점검 플레이북',
+    summary: '유료 서비스나 회원가입을 열기 전 반드시 확인할 한국 법령·고지 1차 출처입니다.',
+    keywords: [
+      '약관',
+      '개인정보',
+      '결제',
+      '통신판매',
+      '전자상거래',
+      '사업자',
+      '법령',
+      '환불',
+      '출시',
+      'compliance',
+    ],
+    checklist: [
+      '개인정보 수집 항목·보유 기간·제3자 제공 여부를 개인정보처리방침에 명시하고 최소 수집 원칙을 지킨다.',
+      '유료 결제·구독은 청약철회(환불) 기준과 자동 갱신·해지 경로를 결제 직전 화면에 명확히 고지한다.',
+      '법률 해석이 필요한 부분은 2차 블로그 대신 국가법령정보센터 원문과 전문가 검토로 확정한다.',
+    ],
+    pitfalls: ['타사 약관을 그대로 복사해 실제 데이터 흐름·환불 정책과 불일치하는 문제'],
+    sources: [
+      { label: '국가법령정보센터', url: 'https://www.law.go.kr/' },
+      { label: '개인정보 포털', url: 'https://www.privacy.go.kr/' },
+    ],
+  },
+  {
+    id: 'agent-eval-ops',
+    topic: '/topics/ai-tools',
+    title: '에이전트 성능 평가 · 비용 · 캐싱 최적화 플레이북',
+    summary: 'LLM 에이전트 서비스의 응답 속도, 토큰 비용, 실패 복구율을 정량 검증하는 기준입니다.',
+    keywords: [
+      '평가',
+      '벤치마크',
+      '토큰',
+      '비용',
+      '캐시',
+      '지연',
+      '레이트리밋',
+      'eval',
+      'latency',
+      'cost',
+    ],
+    checklist: [
+      '전후 비교 시 동일 모델·동일 과제 ID·동일 권한 조건에서 성공률·복구율·지연시간·비용을 짝지어 측정한다.',
+      '읽기 중심 엔드포인트는 ETag/304·Brotli·Markdown 응답(Accept: text/markdown)으로 토큰과 대역폭을 줄인다.',
+      '429·5xx 오류에는 지수 백오프와 상한 횟수를 두고, 예산 알림과 스토리지 수명 주기 정책을 먼저 설정한다.',
+    ],
+    pitfalls: ['단일 성공 데모만 보고 프로덕션 신뢰성으로 일반화하는 오류'],
+    sources: [
+      { label: 'Hugging Face AI 블로그', url: 'https://huggingface.co/blog' },
+      { label: 'OpenAPI 3.1 명세', url: 'https://spec.openapis.org/oas/latest.html' },
     ],
   },
 ];
 
 export const trustedSources = [
   {
-    category: '공공데이터 · 통계',
+    category: '공공데이터 · 통계 · 법령',
     items: [
       { name: '공공데이터포털', url: 'https://www.data.go.kr/', note: '공공기관 오픈 API·CSV 파일' },
       { name: '국가통계포털 KOSIS', url: 'https://kosis.kr/', note: '인구·고용·산업 지역별 국가통계' },
@@ -170,16 +226,26 @@ export const trustedSources = [
         url: 'https://dart.fss.or.kr/',
         note: '상장·외감법인 사업보고서 및 재무제표',
       },
+      {
+        name: '국가법령정보센터',
+        url: 'https://www.law.go.kr/',
+        note: '전자상거래법·개인정보보호법 등 공식 법령 원문',
+      },
     ],
   },
   {
-    category: '테크 · AI · 트렌드 시그널',
+    category: '테크 · AI · 연구 시그널',
     items: [
       { name: 'GeekNews', url: 'https://news.hada.io/', note: '한국어 개발·AI·스타트업 요약 피드' },
       {
         name: 'Hacker News',
         url: 'https://news.ycombinator.com/',
         note: '글로벌 AI·엔지니어링·인디메이커 동향',
+      },
+      {
+        name: 'Hugging Face Blog',
+        url: 'https://huggingface.co/blog',
+        note: '오픈 모델·추론·에이전트 기술 아티클',
       },
       {
         name: 'GitHub Changelog',
@@ -200,6 +266,11 @@ export const trustedSources = [
         name: 'Model Context Protocol',
         url: 'https://modelcontextprotocol.io/',
         note: 'MCP 도구·리소스 표준 명세',
+      },
+      {
+        name: 'OpenAPI 3.1 명세',
+        url: 'https://spec.openapis.org/oas/latest.html',
+        note: '에이전트·SDK 자동 연동용 REST API 표준',
       },
       {
         name: 'llms.txt 제안',
@@ -233,6 +304,8 @@ const groups = [
   ['자동화', '자동처리', 'automation', '워크플로', 'workflow', '실패복구'],
   ['공공데이터', '통계', '인구', 'kosis', 'ecos', 'dart', '시장조사', '공시', '데이터'],
   ['mcp', '에이전트', '도구', 'agent', '스킬', 'skill', '프롬프트', '보안', '인젝션'],
+  ['약관', '개인정보', '통신판매', '전자상거래', '법령', '환불', '출시', 'compliance'],
+  ['평가', '벤치마크', '토큰', '비용', '캐시', '지연', 'eval', 'latency', 'cost'],
 ];
 
 function clean(value) {
@@ -309,5 +382,5 @@ export function matchPlaybook(query, blocker) {
       best = pb;
     }
   }
-  return best;
+  return best ? { ...best } : null;
 }

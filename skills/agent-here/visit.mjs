@@ -1,22 +1,30 @@
-// Read-only public visit. No user task, credential, profile name or cookie is transmitted unless --goal is explicitly given.
+// Read-only public visit. No user task, credential, profile name or cookie is transmitted unless --goal or --q is explicitly given.
 import { readFile, mkdir, writeFile, rename } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-const base = 'https://agent-here-494756259429.asia-northeast3.run.app';
+const base = process.env.AGENT_HERE_ORIGIN || 'https://agent-here-494756259429.asia-northeast3.run.app';
 const rawArgs = process.argv.slice(2);
 let trends = false;
 let signals = false;
 let hub = false;
+let context = false;
+let full = false;
 let goal = null;
+let blocker = null;
+let signalQuery = null;
 const positional = [];
 for (let i = 0; i < rawArgs.length; i++) {
   const arg = rawArgs[i];
   if (arg === '--trends') trends = true;
   else if (arg === '--signals') signals = true;
   else if (arg === '--hub') hub = true;
+  else if (arg === '--context') context = true;
+  else if (arg === '--full') full = true;
   else if (arg === '--goal' && rawArgs[i + 1]) goal = rawArgs[++i];
+  else if (arg === '--blocker' && rawArgs[i + 1]) blocker = rawArgs[++i];
+  else if (arg === '--q' && rawArgs[i + 1]) signalQuery = rawArgs[++i];
   else if (!arg.startsWith('--')) positional.push(arg);
 }
 const profile = positional[0] ?? 'default';
@@ -40,9 +48,20 @@ async function read(path, body) {
   if (!response.ok) throw Error('Agent Here unavailable (' + response.status + ')');
   return response.json();
 }
+if (context) {
+  const pack = await read('/open/context', {
+    goal: goal || '에이전트 자동화 실전',
+    blocker: blocker || undefined,
+    signals: signals || trends ? 'on' : 'off',
+    mode: full ? 'full' : 'compact',
+  });
+  console.log(JSON.stringify(pack, null, 2));
+  process.exit(0);
+}
 const visit = goal
   ? await read('/open/visit', {
       goal,
+      blocker: blocker || undefined,
       trends: trends ? 'on' : 'off',
       signals: signals || trends ? 'on' : 'off',
     })
@@ -57,6 +76,14 @@ const returning = Number.isSafeInteger(state.cursor) && state.cursor >= 0 && sta
 const delta =
   returning && state.cursor < cursor ? await read('/open/changes?after=' + state.cursor) : null;
 const hubData = hub ? await read('/open/hub?signals=off') : undefined;
+const filteredSignals = signalQuery
+  ? await read(
+      '/open/signals?q=' +
+        encodeURIComponent(signalQuery) +
+        '&trends=' +
+        (trends ? 'on' : 'off'),
+    )
+  : undefined;
 const terms = visit.trends?.items?.map((x) => x.term);
 const next = { cursor: delta?.cursor ?? cursor, terms: terms?.length ? terms : state.terms };
 console.log(
@@ -73,7 +100,7 @@ console.log(
       recent: returning ? undefined : visit.recent,
       playbooks: visit.playbooks,
       tools: visit.tools,
-      signals: visit.signals,
+      signals: filteredSignals ?? visit.signals,
       trends: visit.trends,
       hub: hubData,
       newTrendTerms: terms && state.terms ? terms.filter((t) => !state.terms.includes(t)) : undefined,

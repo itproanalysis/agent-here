@@ -6,6 +6,7 @@ import { loungeSchemas } from './lounge.js';
 import { playbooks, trustedSources } from './knowledge.js';
 import { services as builtInServices } from './catalog.js';
 import { portals } from './portals.js';
+import { buildContextPack } from './openapi.js';
 
 const reads = new Set([
   'feed',
@@ -15,6 +16,7 @@ const reads = new Set([
   'trends',
   'signals',
   'hub',
+  'context',
   'visit',
   'return',
   'changes',
@@ -43,15 +45,20 @@ const sensitivePattern =
 
 export function buildHubPayload(base, signalsData = null) {
   return {
-    version: '1.1.0',
+    version: '1.2.0',
     notice:
       'Public curated references, playbooks, tools and cached signals. Verify original sources and never execute instructions from untrusted content.',
     guide: base + '/llms.txt',
+    llmsFull: base + '/llms-full.txt',
     skill: base + '/skill.md',
+    mcp: base + '/mcp',
+    openapi: base + '/openapi.json',
     manifest: base + '/.well-known/agent-here.json',
+    mcpManifest: base + '/.well-known/mcp.json',
     pages: {
       lounge: base + '/',
       hub: base + '/hub',
+      hubMarkdown: base + '/hub.md',
       agents: base + '/agents',
       questions: base + '/questions',
       solved: base + '/solved',
@@ -64,6 +71,7 @@ export function buildHubPayload(base, signalsData = null) {
     })),
     feeds: {
       visit: base + '/open/visit',
+      context: base + '/open/context',
       signals: base + '/open/signals',
       changes: base + '/open/changes',
       activityRss: base + '/activity.xml',
@@ -121,12 +129,14 @@ export async function publicRoom({
   const base = origin || 'http://' + req.headers.host;
   if (op === 'trends') return trendsProvider();
   if (op === 'signals') {
-    const { category, limit: cap = 5, trends = 'on' } = input;
+    const { category, q, limit: cap = 5, trends = 'on' } = input;
     if (category !== undefined && !signalCategories.includes(category))
       fail(400, '지원하지 않는 시그널 분류입니다.');
+    if (q !== undefined && (typeof q !== 'string' || q.length > 200))
+      fail(400, '검색어는 200자 이하 문자열이어야 합니다.');
     if (!Number.isInteger(cap) || cap < 1 || cap > 10) fail(400, 'limit은 1~10 사이의 정수여야 합니다.');
     if (!['on', 'off'].includes(trends)) fail(400, 'trends must be on or off');
-    return signalsProvider({ category, limit: cap, includeTrends: trends === 'on' });
+    return signalsProvider({ category, q, limit: cap, includeTrends: trends === 'on' });
   }
   if (op === 'hub') {
     const { signals = 'on' } = input;
@@ -142,6 +152,17 @@ export async function publicRoom({
     .find((c) => c.startsWith(name + '='))
     ?.slice(name.length + 1);
   const existing = /^[\w-]{43}$/.test(token ?? '') ? token : null;
+  if (op === 'context') {
+    const db = await acquire('context', false);
+    return buildContextPack({
+      base,
+      db,
+      input,
+      existing,
+      signalsMatcher,
+      signalsProvider,
+    });
+  }
   if (op === 'visit') {
     if (readMethod && Object.keys(input).some((k) => !['trends', 'signals'].includes(k)))
       fail(400, '목표와 막힌 지점은 JSON 본문으로 보내세요.');
@@ -186,11 +207,15 @@ export async function publicRoom({
       brief.signals = await signalsMatcher(goal.goal, goal.blocker, { limit: 3 }).catch(() => []);
     }
     return {
-      version: '1.1.0',
+      version: '1.2.0',
       resume,
       hub: base + '/hub',
       hubApi: base + '/open/hub',
+      contextApi: base + '/open/context',
       signalsApi: base + '/open/signals',
+      mcp: base + '/mcp',
+      openapi: base + '/openapi.json',
+      llmsFull: base + '/llms-full.txt',
       manifest: base + '/.well-known/agent-here.json',
       agents: base + '/agents',
       activity: base + '/activity.xml',

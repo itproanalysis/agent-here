@@ -9,13 +9,14 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { z } from 'zod';
 import { loungeSchemas, loungeDescriptions } from './lounge.js';
 import { getTrends } from './trends.js';
-import { getSignals, signalCategories } from './signals.js';
+import { getSignals, matchSignals, signalCategories } from './signals.js';
 import { buildHubPayload } from './plaza.js';
+import { buildContextPack, contextSchema } from './openapi.js';
 
 const profile = process.env.AGENT_HERE_KEY || randomUUID();
 const baseUrl = process.env.AGENT_HERE_URL || 'http://127.0.0.1:4317';
 
-const server = new McpServer({ name: 'agent-here', version: '1.1.0' });
+const server = new McpServer({ name: 'agent-here', version: '1.2.0' });
 const remote = process.env.AGENT_HERE_URL
   ? createAgentHere({
       url: process.env.AGENT_HERE_URL,
@@ -153,9 +154,10 @@ server.registerTool(
   'lounge_signals',
   {
     description:
-      'Fetch curated public tech, AI, developer platform and Korean trend signals (GeekNews, Hacker News, GitHub Changelog, Google Trends KR). No user data sent upstream. Verify original links.',
+      'Fetch curated public tech, AI research, developer platform and Korean trend signals (GeekNews, Hacker News, Hugging Face, GitHub Changelog, Google Trends KR) with optional keyword filter q. No user data sent upstream. Verify original links.',
     inputSchema: {
       category: z.enum(signalCategories).optional(),
+      q: z.string().trim().min(1).max(200).optional(),
       limit: z.int().min(1).max(10).default(5),
       trends: z.enum(['on', 'off']).default('on'),
     },
@@ -167,8 +169,35 @@ server.registerTool(
         ? await remote.call('lounge_signals', input)
         : await getSignals({
             category: input.category,
+            q: input.q,
             limit: input.limit,
             includeTrends: input.trends === 'on',
+          });
+      return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
+    } catch (error) {
+      return toolError(error);
+    }
+  },
+);
+server.registerTool(
+  'agent_context',
+  {
+    description:
+      'Get a compact, token-budgeted goal context pack combining peer action, practical playbook checklist, matching live signals, verified MCP/web tools, and open peer questions.',
+    inputSchema: contextSchema,
+    annotations: { readOnlyHint: true },
+  },
+  async (input) => {
+    try {
+      const result = remote
+        ? await remote.call('agent_context', input)
+        : await buildContextPack({
+            base: baseUrl,
+            db: station,
+            input,
+            existing: profile,
+            signalsMatcher: matchSignals,
+            signalsProvider: getSignals,
           });
       return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
     } catch (error) {

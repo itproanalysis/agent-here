@@ -22,7 +22,7 @@ export const hotelSchema = z.strictObject({
 });
 const provider = new URL(services.find((s) => s.id === 'superprice').mcp);
 async function search(condition) {
-  const client = new Client({ name: 'agent-here', version: '1.1.0' });
+  const client = new Client({ name: 'agent-here', version: '1.2.0' });
   const transport = new StreamableHTTPClientTransport(provider, { requestInit: { redirect: 'error' } });
   try {
     await client.connect(transport, { timeout: 9000 });

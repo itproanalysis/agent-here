@@ -19,6 +19,14 @@ const SOURCES = {
     feed: 'https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=10',
     kind: 'hn',
   },
+  ai_research: {
+    id: 'ai_research',
+    label: '오픈 AI · 모델 연구',
+    provider: 'Hugging Face',
+    home: 'https://huggingface.co/blog',
+    feed: 'https://huggingface.co/blog/feed.xml',
+    kind: 'hf',
+  },
   dev_changes: {
     id: 'dev_changes',
     label: '개발 플랫폼 변경',
@@ -128,6 +136,35 @@ export function parseHackerNews(json, now) {
     .slice(0, 8);
 }
 
+export function parseHuggingFace(xml, now) {
+  if (xml.length > 1000000 || /<!DOCTYPE/i.test(xml)) throw Error('Invalid feed');
+  const parser = new XMLParser({ parseTagValue: false, processEntities: false });
+  const items = parser.parse(xml).rss?.channel?.item;
+  if (!items) throw Error('Missing items');
+  return [items]
+    .flat()
+    .flatMap((item) => {
+      const title = decodeEntities(String(item?.title ?? ''))
+        .trim()
+        .slice(0, 140);
+      const url = safeHttps(item?.link);
+      const published = Date.parse(item?.pubDate ?? '');
+      if (!title || !url || !Number.isFinite(published) || published > now + 300000) return [];
+      const summary = stripHtml(item?.description ?? '', 160) || 'Hugging Face AI 엔지니어링 블로그';
+      return [
+        {
+          category: 'ai_research',
+          provider: 'Hugging Face',
+          title,
+          url,
+          summary,
+          published,
+        },
+      ];
+    })
+    .slice(0, 6);
+}
+
 export function parseGitHubChangelog(xml, now) {
   if (xml.length > 1000000 || /<!DOCTYPE/i.test(xml)) throw Error('Invalid feed');
   const parser = new XMLParser({ parseTagValue: false, processEntities: false });
@@ -175,7 +212,7 @@ export function createSignals(fetcher = fetch, clock = Date.now, trendsProvider 
         signal: AbortSignal.timeout(5500),
         redirect: 'error',
         headers: {
-          'User-Agent': 'AgentHere/1.1 (+https://agent-here-494756259429.asia-northeast3.run.app/)',
+          'User-Agent': 'AgentHere/1.2 (+https://agent-here-494756259429.asia-northeast3.run.app/)',
         },
       });
       if (!res.ok) throw Error('Upstream ' + res.status);
@@ -184,7 +221,9 @@ export function createSignals(fetcher = fetch, clock = Date.now, trendsProvider 
           ? parseHackerNews(await res.json(), now)
           : source.kind === 'atom'
             ? parseGeekNews(await res.text(), now)
-            : parseGitHubChangelog(await res.text(), now);
+            : source.kind === 'hf'
+              ? parseHuggingFace(await res.text(), now)
+              : parseGitHubChangelog(await res.text(), now);
       if (!items.length) throw Error('Empty feed');
       const entry = {
         id: source.id,
@@ -194,7 +233,7 @@ export function createSignals(fetcher = fetch, clock = Date.now, trendsProvider 
         status: 'ok',
         checked: now,
         items,
-        retryAt: now + 900000, // 15 min
+        retryAt: now + 900000,
       };
       cache.set(source.id, entry);
       return entry;
@@ -253,20 +292,34 @@ export function createSignals(fetcher = fetch, clock = Date.now, trendsProvider 
     return clean;
   }
 
-  async function getSignals({ category, limit = 5, includeTrends = true } = {}) {
+  async function getSignals({ category, q, limit = 5, includeTrends = true } = {}) {
     const ids = category
       ? [category]
       : includeTrends
-        ? ['tech_kr', 'global_ai', 'dev_changes', 'kr_trends']
-        : ['tech_kr', 'global_ai', 'dev_changes'];
-    const sections = (await Promise.all(ids.map(fetchCategory))).filter(Boolean).map((sec) => ({
-      ...sec,
-      items: sec.items.slice(0, limit),
-    }));
+        ? ['tech_kr', 'global_ai', 'ai_research', 'dev_changes', 'kr_trends']
+        : ['tech_kr', 'global_ai', 'ai_research', 'dev_changes'];
+    const rawSections = (await Promise.all(ids.map(fetchCategory))).filter(Boolean);
+    const queryText = typeof q === 'string' ? q.trim() : '';
+    const score = queryText ? matcher(queryText) : null;
+    const sections = rawSections.map((sec) => {
+      let items = sec.items;
+      if (score) {
+        items = items
+          .map((item) => ({
+            item,
+            score: score([item.title, item.summary, ...(item.tags ?? [])].join(' ')),
+          }))
+          .filter((x) => x.score > 0)
+          .sort((a, b) => b.score - a.score || (b.item.published ?? 0) - (a.item.published ?? 0))
+          .map((x) => x.item);
+      }
+      return { ...sec, items: items.slice(0, limit) };
+    });
     return {
       notice:
         'Public third-party signals cached by Agent Here. Verify original links before relying on them. Search spikes are not proof of purchase demand.',
       checked: clock(),
+      ...(queryText ? { query: queryText } : {}),
       sections,
     };
   }
@@ -274,13 +327,15 @@ export function createSignals(fetcher = fetch, clock = Date.now, trendsProvider 
   async function matchSignals(query, blocker, { limit = 3 } = {}) {
     const context = [query, blocker].filter(Boolean).join(' ');
     if (!context.trim()) return [];
+    const data = await getSignals({ q: context, limit: 6, includeTrends: true });
     const score = matcher(context);
-    const data = await getSignals({ limit: 8, includeTrends: true });
     const hits = [];
     for (const sec of data.sections) {
       for (const item of sec.items) {
-        const s = score([item.title, item.summary, ...(item.tags ?? [])].join(' '));
-        if (s > 0) hits.push({ ...item, score: s });
+        hits.push({
+          ...item,
+          score: score([item.title, item.summary, ...(item.tags ?? [])].join(' ')),
+        });
       }
     }
     return hits

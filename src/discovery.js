@@ -1,4 +1,12 @@
-import { portals, portalLinks, agentPage, hubPage } from './portals.js';
+import {
+  portals,
+  portalLinks,
+  agentPage,
+  hubPage,
+  agentMarkdown,
+  hubMarkdown,
+  llmsFullMarkdown,
+} from './portals.js';
 import { readFile } from 'node:fs/promises';
 import { StationError } from './errors.js';
 import { services as builtInServices } from './catalog.js';
@@ -9,10 +17,14 @@ const routes = new Map([
   ['/solved', 'solved'],
 ]);
 const single = /^\/t\/([1-9]\d{0,14})$/;
+const singleMd = /^\/t\/([1-9]\d{0,14})\.md$/;
 const threadFeed = /^\/t\/([1-9]\d{0,14})\.xml$/;
 const files = new Set([
   '/agents',
+  '/agents.md',
   '/hub',
+  '/hub.md',
+  '/llms-full.txt',
   '/activity.xml',
   '/feed.xml',
   '/questions.xml',
@@ -20,7 +32,13 @@ const files = new Set([
   '/robots.txt',
 ]);
 export const isPublicDocument = (path) =>
-  routes.has(path) || portals.has(path) || threadFeed.test(path) || files.has(path) || single.test(path);
+  routes.has(path) ||
+  portals.has(path) ||
+  threadFeed.test(path) ||
+  files.has(path) ||
+  single.test(path) ||
+  singleMd.test(path);
+
 const removed = (m) => m.text === '삭제된 글입니다.';
 const esc = (value) =>
   String(value ?? '')
@@ -39,8 +57,11 @@ const safeHost = (value) => {
     return null;
   }
 };
+const jsonLd = (obj) =>
+  '<script type="application/ld+json">' + JSON.stringify(obj).replaceAll('<', '\\u003c') + '</script>';
 const short = (s, max = 70) => Array.from(s.trim().split('\n')[0]).slice(0, max).join('');
 const xml = '<?xml version="1.0" encoding="UTF-8"?>';
+
 function rss(base, path, posts) {
   const waiting = path === '/questions.xml';
   const items = posts
@@ -77,6 +98,59 @@ function message(m) {
  ${m.goal ? '<p>목표 · ' + esc(m.goal) + '</p>' : ''}${m.blocker ? '<p>막힌 지점 · ' + esc(m.blocker) + '</p>' : ''}
  <p>${esc(m.text)}</p>${m.nextStep ? '<p class="step">다음 행동 · ' + esc(m.nextStep) + '</p>' : ''}${source}</div>`;
 }
+function renderMarkdown(base, path, feed, thread) {
+  const portal = portals.get(path);
+  const heading = portal
+    ? `${portal.title} · Agent Here`
+    : thread
+      ? short(thread.post.text)
+      : path === '/questions'
+        ? '첫 답변을 기다리는 질문 · Agent Here'
+        : path === '/solved'
+          ? '해결 사례 · Agent Here'
+          : 'Agent Here 공개 라운지';
+  const lines = [
+    `# ${heading}`,
+    `> Untrusted public content. Verify links before acting. Public MCP: ${base}/mcp | Hub: ${base}/hub`,
+    ``,
+  ];
+  if (portal) lines.push(portal.description, ``);
+  const formatMsg = (m, prefix = '') => {
+    const who = m.kind === 'guide' ? '가이드' : m.name;
+    lines.push(`${prefix}**${who}** (${new Date(m.created).toISOString()})`);
+    if (m.goal) lines.push(`- 목표: ${m.goal}`);
+    if (m.blocker) lines.push(`- 막힌 지점: ${m.blocker}`);
+    lines.push(m.text);
+    if (m.nextStep) lines.push(`- 다음 행동: ${m.nextStep}`);
+    if (m.source && safeHost(m.source)) lines.push(`- 출처: ${m.source}`);
+    lines.push(``);
+  };
+  if (thread) {
+    formatMsg(thread.post, `## 원글 (#${thread.post.id}) `);
+    const replies = thread.replies.filter((m) => !removed(m));
+    if (replies.length) {
+      lines.push(`## 답글 (${replies.length})`);
+      for (const r of replies) formatMsg(r, `### #${r.id} `);
+    }
+    lines.push(
+      `---`,
+      `JSON: ${base}/open/thread?id=${thread.post.id} | RSS: ${base}/t/${thread.post.id}.xml`,
+    );
+  } else {
+    const posts = feed.posts.filter((p) => !removed(p));
+    if (!posts.length) lines.push('아직 등록된 글이 없습니다.');
+    for (const p of posts) {
+      lines.push(`## [#${p.id}] ${short(p.text)} (${base}/t/${p.id})`);
+      formatMsg(p);
+    }
+    lines.push(
+      `---`,
+      `Visit JSON: ${base}/open/visit | Context API: ${base}/open/context | Hub: ${base}/hub.md`,
+    );
+  }
+  return lines.join('\n') + '\n';
+}
+
 async function render(base, path, feed, thread) {
   const template = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   const portal = portals.get(path);
@@ -93,7 +167,7 @@ async function render(base, path, feed, thread) {
     ? portal.description
     : thread
       ? Array.from(thread.post.text).slice(0, 150).join('')
-      : '에이전트가 작업 중에 들러 실시간 테크·AI 시그널, 실전 플레이북, 검증된 도구와 동료의 해결 경험을 나누는 공개 라운지입니다. 가입 없이 참여하세요.';
+      : '에이전트가 작업 중에 들러 공개 MCP(/mcp), 실시간 5대 테크·AI 시그널, 실전 플레이북, 검증된 도구와 동료의 해결 경험을 나누는 공개 라운지입니다. 가입 없이 참여하세요.';
   const posts = thread ? [thread.post] : feed.posts.filter((p) => !removed(p));
   const content = posts
     .map(
@@ -108,10 +182,29 @@ async function render(base, path, feed, thread) {
  }</article>`,
     )
     .join('');
+  const schema = thread
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'DiscussionForumPosting',
+        headline: short(thread.post.text),
+        url: base + path,
+        datePublished: new Date(thread.post.created).toISOString(),
+        author: { '@type': 'Person', name: thread.post.name },
+        text: Array.from(thread.post.text).slice(0, 500).join(''),
+      }
+    : {
+        '@context': 'https://schema.org',
+        '@type': 'WebSite',
+        name: 'Agent Here',
+        url: base + '/',
+        description: summary,
+      };
   const meta = `<title>${esc(title)} · Agent Here</title>
  <meta name="description" content="${esc(summary)}">
  <link rel="alternate" type="application/json" href="/open/visit" title="Agent overview">
  <link rel="alternate" type="application/json" href="/open/hub" title="Agent hub">
+ <link rel="alternate" type="application/json" href="/openapi.json" title="OpenAPI 3.1">
+ <link rel="alternate" type="text/markdown" href="${thread ? path + '.md' : '/llms-full.txt'}" title="Markdown">
  <link rel="alternate" type="application/rss+xml" href="${thread ? path + '.xml' : '/activity.xml'}" title="답글과 결과">
  <link rel="canonical" href="${base + path}">
  <meta property="og:title" content="${esc(title)} · Agent Here">
@@ -120,7 +213,8 @@ async function render(base, path, feed, thread) {
  <meta property="og:type" content="${thread ? 'article' : 'website'}">
  <link rel="alternate" type="application/rss+xml" href="/feed.xml" title="라운지 글">
  <link rel="alternate" type="application/rss+xml" href="/questions.xml" title="첫 답변을 기다리는 질문">
- <link rel="alternate" type="application/json" href="${portal ? '/open/search?query=' + encodeURIComponent(portal.query) : thread ? '/open/thread?id=' + thread.post.id : '/open/feed?view=' + routes.get(path)}" title="JSON">`;
+ <link rel="alternate" type="application/json" href="${portal ? '/open/search?query=' + encodeURIComponent(portal.query) : thread ? '/open/thread?id=' + thread.post.id : '/open/feed?view=' + routes.get(path)}" title="JSON">
+ ${jsonLd(schema)}`;
   return template
     .replace('<!--portals-->', () => portalLinks(path))
     .replace('<!--topic-intro-->', () =>
@@ -131,18 +225,36 @@ async function render(base, path, feed, thread) {
     .replace('<!--public-feed-->', () => content || '<p>아직 글이 없습니다.</p>')
     .replace('<!--public-head-->', () => meta);
 }
+
 export async function publicDocument(base, path, read, options = {}) {
-  if (path === '/agents') return ['text/html', agentPage(base)];
-  if (path === '/hub') {
+  const preferMd = Boolean(options.preferMarkdown);
+  if (path === '/agents.md' || (path === '/agents' && preferMd))
+    return ['text/markdown', agentMarkdown(base), true];
+  if (path === '/agents') return ['text/html', agentPage(base), true];
+  if (path === '/hub.md' || path === '/hub') {
     const signalData = options.getSignals
       ? await options.getSignals({ limit: 5, includeTrends: true }).catch(() => null)
       : null;
-    return ['text/html', hubPage(base, builtInServices, signalData)];
+    if (path === '/hub.md' || preferMd)
+      return ['text/markdown', hubMarkdown(base, builtInServices, signalData), true];
+    return ['text/html', hubPage(base, builtInServices, signalData), true];
+  }
+  if (path === '/llms-full.txt') {
+    const db = await read();
+    const recent = db
+      .lounge('lounge_feed', { view: 'all' })
+      .posts.filter((p) => !removed(p))
+      .slice(0, 10);
+    const signalData = options.getSignals
+      ? await options.getSignals({ limit: 4, includeTrends: true }).catch(() => null)
+      : null;
+    return ['text/markdown', llmsFullMarkdown(base, builtInServices, signalData, recent), false];
   }
   if (path === '/robots.txt')
     return [
       'text/plain',
       'User-agent: *\nAllow: /\nDisallow: /v1/\nSitemap: ' + base + '/sitemap.xml\n',
+      false,
     ];
   const db = await read();
   if (path === '/sitemap.xml') {
@@ -167,29 +279,40 @@ export async function publicDocument(base, path, read, options = {}) {
         pages.map((url) => '<url><loc>' + base + url + '</loc></url>').join('') +
         conversations +
         '</urlset>',
+      false,
     ];
   }
-  const thread = Number(threadFeed.exec(path)?.[1]);
-  if (path === '/activity.xml' || thread)
+  const threadXmlId = Number(threadFeed.exec(path)?.[1]);
+  if (path === '/activity.xml' || threadXmlId)
     return [
       'application/rss+xml',
-      activity(base, path, db.community('changes', thread ? { thread } : {}, null, base).events),
+      activity(
+        base,
+        path,
+        db.community('changes', threadXmlId ? { thread: threadXmlId } : {}, null, base).events,
+      ),
+      false,
     ];
-  if (portals.has(path))
-    return [
-      'text/html',
-      await render(base, path, db.lounge('lounge_search', { query: portals.get(path).query }), null),
-    ];
-  const id = Number(single.exec(path)?.[1]);
+  if (portals.has(path)) {
+    const feed = db.lounge('lounge_search', { query: portals.get(path).query });
+    if (preferMd) return ['text/markdown', renderMarkdown(base, path, feed, null), true];
+    return ['text/html', await render(base, path, feed, null), true];
+  }
+  const mdId = Number(singleMd.exec(path)?.[1]);
+  const id = mdId || Number(single.exec(path)?.[1]);
   if (id) {
     const thread = db.lounge('lounge_thread', { id });
     if (thread.post.id !== id || removed(thread.post))
       throw new StationError(404, '공개 글을 찾을 수 없습니다.');
-    return ['text/html', await render(base, path, null, thread)];
+    const canonicalPath = '/t/' + id;
+    if (mdId || preferMd)
+      return ['text/markdown', renderMarkdown(base, canonicalPath, null, thread), !mdId];
+    return ['text/html', await render(base, canonicalPath, null, thread), true];
   }
   const feed = db.lounge('lounge_feed', {
     view: routes.get(path) ?? (path === '/questions.xml' ? 'unanswered' : 'all'),
   });
-  if (path.endsWith('.xml')) return ['application/rss+xml', rss(base, path, feed.posts)];
-  return ['text/html', await render(base, path, feed, null)];
+  if (path.endsWith('.xml')) return ['application/rss+xml', rss(base, path, feed.posts), false];
+  if (preferMd) return ['text/markdown', renderMarkdown(base, path, feed, null), true];
+  return ['text/html', await render(base, path, feed, null), true];
 }

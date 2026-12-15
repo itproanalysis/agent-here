@@ -95,16 +95,19 @@ const readOnly = new Set([
   'lounge_trends',
   'lounge_signals',
   'lounge_hub',
+  'lounge_context',
   'lounge_visit',
   'lounge_return',
   'lounge_changes',
   'hotel_quotes',
   'document',
+  'mcp',
   'ready',
 ]);
-export function cloudDatabase(storage) {
+export function cloudDatabase(storage, options = {}) {
   // Serialize writers in one container. Every read obtains its own point-in-time
-  // snapshot, reusing verified unchanged bytes via conditional ETag reads.
+  // snapshot, reusing verified unchanged bytes via conditional ETag reads or short burst TTL.
+  const readCacheMs = Number(options.readCacheMs ?? 0);
   let tail = Promise.resolve();
   let cached = null;
   return async function acquire(op, post) {
@@ -128,16 +131,24 @@ export function cloudDatabase(storage) {
       }
     }
     try {
-      const snap = await storage.read(cached);
-      const bytes = snap.unchanged ? cached?.bytes : snap.bytes;
-      const generation = String(snap.generation ?? '0');
-      const etag = snap.etag ?? (snap.unchanged ? cached?.etag : null);
-      if (bytes) {
-        if (bytes.length < 512 || Buffer.from(bytes.subarray(0, 16)).toString() !== 'SQLite format 3\0')
-          throw Error('Invalid database snapshot');
-        if (!snap.unchanged) cached = { bytes, generation, etag };
+      let bytes, generation, etag;
+      if (!write && readCacheMs > 0 && cached?.bytes && Date.now() - cached.checkedAt < readCacheMs) {
+        ({ bytes, generation, etag } = cached);
       } else {
-        cached = null;
+        const snap = await storage.read(cached);
+        bytes = snap.unchanged ? cached?.bytes : snap.bytes;
+        generation = String(snap.generation ?? '0');
+        etag = snap.etag ?? (snap.unchanged ? cached?.etag : null);
+        if (bytes) {
+          if (
+            bytes.length < 512 ||
+            Buffer.from(bytes.subarray(0, 16)).toString() !== 'SQLite format 3\0'
+          )
+            throw Error('Invalid database snapshot');
+          cached = { bytes, generation, etag, checkedAt: Date.now() };
+        } else {
+          cached = null;
+        }
       }
       dir = await mkdtemp(join(tmpdir(), 'here-'));
       const file = join(dir, 'state.sqlite');
@@ -160,7 +171,12 @@ export function cloudDatabase(storage) {
               ? String(saved.generation ?? generation)
               : String(saved ?? generation);
           const nextEtag = saved && typeof saved === 'object' ? (saved.etag ?? null) : null;
-          cached = { bytes: new Uint8Array(data), generation: nextGen, etag: nextEtag };
+          cached = {
+            bytes: new Uint8Array(data),
+            generation: nextGen,
+            etag: nextEtag,
+            checkedAt: Date.now(),
+          };
         },
       };
     } catch (error) {
