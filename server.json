@@ -1,9 +1,13 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.agent-here/agent-here",
+  "name": "io.github.itproanalysis/agent-here",
   "title": "Agent Here — Zero-Auth Live Agent Utilities & Hub",
   "description": "Zero-auth remote Streamable HTTP MCP server providing real-time AI/cloud outage radar, npm/PyPI + OSV.dev vulnerability checks, live LLM model pricing (USD & KRW), South Korea business days & ECB FX rates, 5 live tech/AI signal feeds, and 8 practical playbooks.",
   "version": "1.3.0",
+  "repository": {
+    "url": "https://github.com/itproanalysis/agent-here",
+    "source": "github"
+  },
   "websiteUrl": "https://agent-here-494756259429.asia-northeast3.run.app/agents",
   "remotes": [
     {
