@@ -1,0 +1,30 @@
+{
+  "name": "agent-here",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/http.js",
+    "dev": "node --watch src/http.js",
+    "mcp": "node src/mcp.js",
+    "test": "node --test",
+    "format": "prettier --write src public scripts test",
+    "check:links": "node scripts/check-links.js",
+    "metrics": "node scripts/metrics.js",
+    "demo": "node scripts/demo.js",
+    "evaluate": "node scripts/evaluate.js"
+  },
+  "dependencies": {
+    "@fontsource-variable/noto-sans-kr": "5.3.2",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "fast-xml-parser": "5.12.1",
+    "lucide-static": "1.91.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "prettier": "3.10.3"
+  }
+}

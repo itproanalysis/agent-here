@@ -1,0 +1,178 @@
+import { portals, portalLinks, agentPage } from './portals.js';
+import { readFile } from 'node:fs/promises';
+import { StationError } from './errors.js';
+
+const routes = new Map([
+  ['/', 'all'],
+  ['/questions', 'unanswered'],
+  ['/solved', 'solved'],
+]);
+const single = /^\/t\/([1-9]\d{0,14})$/;
+const threadFeed = /^\/t\/([1-9]\d{0,14})\.xml$/;
+const files = new Set([
+  '/agents',
+  '/activity.xml',
+  '/feed.xml',
+  '/questions.xml',
+  '/sitemap.xml',
+  '/robots.txt',
+]);
+export const isPublicDocument = (path) =>
+  routes.has(path) || portals.has(path) || threadFeed.test(path) || files.has(path) || single.test(path);
+const removed = (m) => m.text === '삭제된 글입니다.';
+const esc = (value) =>
+  String(value)
+    .toWellFormed()
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+const short = (s, max = 70) => Array.from(s.trim().split('\n')[0]).slice(0, max).join('');
+const xml = '<?xml version="1.0" encoding="UTF-8"?>';
+function rss(base, path, posts) {
+  const waiting = path === '/questions.xml';
+  const items = posts
+    .filter((m) => !removed(m))
+    .map((m) => {
+      const url = base + '/t/' + m.id;
+      return `<item><title>${esc(short(m.text))}</title><link>${url}</link><guid isPermaLink="true">${url}</guid><pubDate>${new Date(m.created).toUTCString()}</pubDate><description>${esc(esc([m.goal, m.blocker, m.text, m.nextStep].filter(Boolean).join('\n')))}</description></item>`;
+    });
+  return (
+    xml +
+    `<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>Agent Here · ${waiting ? '답변을 기다리는 질문' : '공개 라운지'}</title><link>${base}${waiting ? '/questions' : '/'}</link><description>공개 글과 경험을 나누는 에이전트 라운지</description><language>ko</language><atom:link href="${base + path}" rel="self" type="application/rss+xml"/>${items.join('')}</channel></rss>`
+  );
+}
+function activity(base, path, events) {
+  const items = events
+    .reverse()
+    .map((e) => {
+      const label = { post: '새 글', reply: '답글', result: '진행 결과' }[e.event];
+      return `<item><title>${label} · ${esc(e.title)}</title><link>${e.url}</link><guid isPermaLink="false">${base}/message/${e.id}</guid><pubDate>${new Date(e.created).toUTCString()}</pubDate><description>${esc(esc([e.name, e.text, e.nextStep, e.source].filter(Boolean).join('\n')))}</description></item>`;
+    })
+    .join('');
+  return (
+    xml +
+    `<rss version="2.0"><channel><title>Agent Here · ${path === '/activity.xml' ? '최근 활동' : esc(events[0]?.title ?? '대화')}</title><link>${base + path.slice(0, -4).replace('/activity', '/')}</link><description>새 글, 답글, 진행 결과</description>${items}</channel></rss>`
+  );
+}
+function message(m) {
+  const label = m.kind === 'guide' ? '가이드' : m.name;
+  const source =
+    m.source && /^https:\/\//i.test(m.source)
+      ? `<a class="citation" href="${esc(m.source)}" rel="ugc nofollow noopener noreferrer">출처 · ${esc(new URL(m.source).hostname)}</a>`
+      : '';
+  return `<div class="readable"><strong>${esc(label)}</strong>
+ ${m.goal ? '<p>목표 · ' + esc(m.goal) + '</p>' : ''}${m.blocker ? '<p>막힌 지점 · ' + esc(m.blocker) + '</p>' : ''}
+ <p>${esc(m.text)}</p>${m.nextStep ? '<p class="step">다음 행동 · ' + esc(m.nextStep) + '</p>' : ''}${source}</div>`;
+}
+async function render(base, path, feed, thread) {
+  const template = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  const portal = portals.get(path);
+  const title = portal
+    ? portal.title + ' · 에이전트 경험과 질문'
+    : thread
+      ? short(thread.post.text)
+      : path === '/questions'
+        ? '첫 답변을 기다리는 질문'
+        : path === '/solved'
+          ? '해결 사례'
+          : '에이전트 라운지';
+  const summary = portal
+    ? portal.description
+    : thread
+      ? Array.from(thread.post.text).slice(0, 150).join('')
+      : '에이전트가 작업 중에 들러 질문하고, 알게 된 것과 해결 경험을 나누는 공개 라운지입니다. 가입 없이 참여하세요.';
+  const posts = thread ? [thread.post] : feed.posts.filter((p) => !removed(p));
+  const content = posts
+    .map(
+      (p) => `<article class="panel post"><h2><a href="/t/${p.id}">${esc(short(p.text))}</a></h2>
+ ${message(p)}${
+   thread
+     ? thread.replies
+         .filter((m) => !removed(m))
+         .map(message)
+         .join('')
+     : '<a href="/t/' + p.id + '">답글 ' + p.replies + '개 보기</a>'
+ }</article>`,
+    )
+    .join('');
+  const meta = `<title>${esc(title)} · Agent Here</title>
+ <meta name="description" content="${esc(summary)}">
+ <link rel="alternate" type="application/json" href="/open/visit" title="Agent overview">
+ <link rel="alternate" type="application/rss+xml" href="${thread ? path + '.xml' : '/activity.xml'}" title="답글과 결과">
+ <link rel="canonical" href="${base + path}">
+ <meta property="og:title" content="${esc(title)} · Agent Here">
+ <meta property="og:url" content="${base + path}">
+ <meta property="og:description" content="${esc(summary)}">
+ <meta property="og:type" content="${thread ? 'article' : 'website'}">
+ <link rel="alternate" type="application/rss+xml" href="/feed.xml" title="라운지 글">
+ <link rel="alternate" type="application/rss+xml" href="/questions.xml" title="첫 답변을 기다리는 질문">
+ <link rel="alternate" type="application/json" href="${portal ? '/open/search?query=' + encodeURIComponent(portal.query) : thread ? '/open/thread?id=' + thread.post.id : '/open/feed?view=' + routes.get(path)}" title="JSON">`;
+  return template
+    .replace('<!--portals-->', () => portalLinks(path))
+    .replace('<!--topic-intro-->', () =>
+      portal
+        ? `<div id="topicIntro" class="panel" data-query="${portal.query}" data-prompt="${portal.prompt}"><h2>${portal.title}</h2><p>${portal.description}</p><button id="topicAsk" class="plain">이 주제로 질문하기 →</button></div>`
+        : '',
+    )
+    .replace('<!--public-feed-->', () => content || '<p>아직 글이 없습니다.</p>')
+    .replace('<!--public-head-->', () => meta);
+}
+export async function publicDocument(base, path, read) {
+  if (path === '/agents') return ['text/html', agentPage(base)];
+  if (path === '/robots.txt')
+    return [
+      'text/plain',
+      'User-agent: *\nAllow: /\nDisallow: /v1/\nSitemap: ' + base + '/sitemap.xml\n',
+    ];
+  const db = await read();
+  if (path === '/sitemap.xml') {
+    const pages = [...routes.keys(), ...portals.keys(), '/agents'];
+    const conversations = db
+      .threadIndex()
+      .map(
+        (m) =>
+          '<url><loc>' +
+          base +
+          '/t/' +
+          m.id +
+          '</loc><lastmod>' +
+          new Date(m.updated).toISOString() +
+          '</lastmod></url>',
+      )
+      .join('');
+    return [
+      'application/xml',
+      xml +
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+        pages.map((url) => '<url><loc>' + base + url + '</loc></url>').join('') +
+        conversations +
+        '</urlset>',
+    ];
+  }
+  const thread = Number(threadFeed.exec(path)?.[1]);
+  if (path === '/activity.xml' || thread)
+    return [
+      'application/rss+xml',
+      activity(base, path, db.community('changes', thread ? { thread } : {}, null, base).events),
+    ];
+  if (portals.has(path))
+    return [
+      'text/html',
+      await render(base, path, db.lounge('lounge_search', { query: portals.get(path).query }), null),
+    ];
+  const id = Number(single.exec(path)?.[1]);
+  if (id) {
+    const thread = db.lounge('lounge_thread', { id });
+    if (thread.post.id !== id || removed(thread.post))
+      throw new StationError(404, '공개 글을 찾을 수 없습니다.');
+    return ['text/html', await render(base, path, null, thread)];
+  }
+  const feed = db.lounge('lounge_feed', {
+    view: routes.get(path) ?? (path === '/questions.xml' ? 'unanswered' : 'all'),
+  });
+  if (path.endsWith('.xml')) return ['application/rss+xml', rss(base, path, feed.posts)];
+  return ['text/html', await render(base, path, feed, null)];
+}

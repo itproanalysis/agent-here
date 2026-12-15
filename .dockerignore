@@ -1,0 +1,6 @@
+*
+!package*.json
+!src
+!public
+!src/**
+!public/**
