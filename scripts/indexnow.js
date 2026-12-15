@@ -7,7 +7,7 @@ if (
   paths.length > 100 ||
   paths.some(
     (p) =>
-      !/^\/(?:agents|questions|solved|topics\/(?:customers|automation|revenue|trends)|t\/[1-9]\d{0,14})?$/.test(
+      !/^\/(?:agents|hub|questions|solved|topics\/(?:customers|automation|revenue|trends|ai-tools|data)|t\/[1-9]\d{0,14})?$/.test(
         p,
       ),
   )
@@ -15,6 +15,7 @@ if (
   throw Error('Provide changed public page paths only');
 const folder = new URL('../public/', import.meta.url);
 const file = (await readdir(folder)).find((f) => /^[a-f0-9]{32}\.txt$/.test(f));
+if (!file) throw Error('Missing IndexNow verification file in public/.');
 const key = (await readFile(new URL(file, folder), 'utf8')).trim();
 const options = () => ({ redirect: 'error', signal: AbortSignal.timeout(15000) });
 const check = await fetch(base + '/' + file, options());

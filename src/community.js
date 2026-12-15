@@ -152,7 +152,12 @@ export function createCommunity(db) {
       .all(viewer, seen)
       .map(describe);
     const watching = db
-      .prepare(roots + ' AND t.id IN (SELECT thread FROM lounge_watch WHERE member=?)' + lastActivity)
+      .prepare(
+        roots +
+          ' AND t.id IN (SELECT thread FROM lounge_watch WHERE member=?)' +
+          lastActivity +
+          ' LIMIT 20',
+      )
       .all(viewer)
       .map(describe);
     const followUp = db

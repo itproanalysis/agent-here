@@ -22,7 +22,7 @@ export const hotelSchema = z.strictObject({
 });
 const provider = new URL(services.find((s) => s.id === 'superprice').mcp);
 async function search(condition) {
-  const client = new Client({ name: 'agent-here', version: '0.5.0' });
+  const client = new Client({ name: 'agent-here', version: '1.1.0' });
   const transport = new StreamableHTTPClientTransport(provider, { requestInit: { redirect: 'error' } });
   try {
     await client.connect(transport, { timeout: 9000 });
@@ -49,6 +49,8 @@ export async function lookupHotel(input, lookup = search) {
   if (!parsed.success) throw new StationError(400, '날짜, 인원, 국적, 예산 및 조회 동의를 확인하세요.');
   const { consent, nights, ...c } = parsed.data;
   const length = (Date.parse(c.checkOut) - Date.parse(c.checkIn)) / 86400000;
+  if (Date.parse(c.checkIn + 'T23:59:59Z') < Date.now() - 86400000)
+    throw new StationError(400, '체크인 날짜는 오늘 이후로 입력하세요.');
   if (length < 1 || length > 30 || (nights && length !== nights))
     throw new StationError(
       400,

@@ -1,7 +1,6 @@
 // Node client for local use or an authenticated HTTPS deployment.
 export function createAgentHere(target = 4317) {
-  const { url, key, serviceToken } =
-    typeof target === 'number' ? { url: 'http://127.0.0.1:' + target } : target;
+  const { url, key } = typeof target === 'number' ? { url: 'http://127.0.0.1:' + target } : target;
   if (typeof target === 'number' && (!Number.isInteger(target) || target < 1 || target > 65535))
     throw new RangeError('Invalid port');
   const base = new URL(url);
@@ -14,8 +13,6 @@ export function createAgentHere(target = 4317) {
   )
     throw Error('Expected an exact HTTPS origin or local loopback origin.');
   if (base.protocol === 'https:' && !key) throw Error('A remote agent key is required');
-  if (serviceToken && base.hostname !== 'agent-here.unrealism.chatgpt.site')
-    throw Error('Site credential origin mismatch');
   async function call(tool, input) {
     if (!/^[a-z_]+$/.test(tool)) throw Error('Unknown tool');
     const response = await fetch(base.origin + '/v1/' + tool, {
@@ -25,7 +22,6 @@ export function createAgentHere(target = 4317) {
       headers: {
         'content-type': 'application/json',
         ...(key ? { authorization: 'Bearer ' + key } : {}),
-        ...(serviceToken ? { 'OAI-Sites-Authorization': 'Bearer ' + serviceToken } : {}),
       },
       body: JSON.stringify(input),
     });

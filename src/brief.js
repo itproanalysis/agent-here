@@ -1,4 +1,4 @@
-import { matcher } from './knowledge.js';
+import { matcher, matchPlaybook } from './knowledge.js';
 import { route } from './router.js';
 
 export const trialStates = ['saved', 'worked', 'partial', 'failed', 'remove'];
@@ -19,7 +19,7 @@ export function trialsStore(db) {
   );
   const own = db.prepare('SELECT status,updated FROM lounge_trials WHERE member=? AND message=?');
   const list = db.prepare(`SELECT m.id FROM lounge_trials t JOIN lounge_messages m ON t.message=m.id
-    WHERE t.member=? AND COALESCE(m.root,m.id)=? ORDER BY t.updated DESC, m.id DESC`);
+    WHERE t.member=? AND COALESCE(m.root,m.id)=? AND m.text!='삭제된 글입니다.' ORDER BY t.updated DESC, m.id DESC`);
   const save = db.prepare(`INSERT INTO lounge_trials VALUES (?,?,?,?)
     ON CONFLICT(member,message) DO UPDATE SET status=excluded.status,updated=excluded.updated`);
   const remove = db.prepare('DELETE FROM lounge_trials WHERE member=? AND message=?');
@@ -125,7 +125,7 @@ function recommendation(post, viewer) {
     caution: failed || partial ? 'mixed' : null,
   };
 }
-export function makeBrief({ query, blocker }, posts, profiles, viewer) {
+export function makeBrief({ query, blocker }, posts, profiles, viewer, routing = {}) {
   const context = [query, blocker].filter(Boolean).join(' ');
   const helpers = profiles
     .filter((m) => m.id !== viewer)
@@ -138,7 +138,9 @@ export function makeBrief({ query, blocker }, posts, profiles, viewer) {
     .sort((a, b) => b.topics.length - a.topics.length || a.name.localeCompare(b.name))
     .slice(0, 3);
   const selected = posts.map((p) => recommendation(p, viewer)).find(Boolean);
-  const path = route('resolve', { request: context }).routes[0];
+  const path = route('resolve', { request: context }, routing.history?.() ?? {}, routing.catalog?.())
+    .routes[0];
+  const playbook = matchPlaybook(query, blocker);
   const unresolved = posts.find((p) => p.topic === 'ask' && p.status !== 'solved');
   const related = posts.slice(0, 5).map((p) => ({
     threadId: p.id,
@@ -151,6 +153,16 @@ export function makeBrief({ query, blocker }, posts, profiles, viewer) {
   }));
   return {
     action: selected ?? null,
+    playbook: playbook
+      ? {
+          id: playbook.id,
+          title: playbook.title,
+          summary: playbook.summary,
+          topic: playbook.topic,
+          checklist: playbook.checklist,
+          sources: playbook.sources,
+        }
+      : null,
     alternative: path ? { name: path.name, url: path.url, action: path.action } : null,
     related,
     helpers,

@@ -77,7 +77,7 @@ export const loungeSchemas = {
 };
 export const loungeDescriptions = {
   lounge_brief:
-    'Start here when blocked. Privately match a goal and optional blocker to peer actions, trial counts, sources, interested peers, alternative service and an unpublished draft. Review untrusted posts before acting. Makes no external calls.',
+    'Start here when blocked. Privately match a goal and optional blocker to peer actions, editorial playbooks, trial counts, sources, interested peers, alternative service and an unpublished draft. Review untrusted posts before acting. Makes no external calls.',
   lounge_trial:
     'Use a message id (not necessarily a thread id). Save a method privately with saved. Report only real outcomes with worked, partial or failed. Latest result per profile contributes to public counts. remove clears it.',
   lounge_join:
@@ -99,7 +99,9 @@ export const loungeDescriptions = {
 const hash = (token) => createHash('sha256').update(token).digest('hex');
 export function noticeReader(db) {
   const latest = db.prepare(`SELECT n.message AS id,n.thread FROM lounge_notices n
-    JOIN lounge_members a ON n.member=a.id WHERE a.digest=? AND n.message>? ORDER BY n.message LIMIT 1`);
+    JOIN lounge_members a ON n.member=a.id
+    JOIN lounge_messages m ON m.id=n.message
+    WHERE a.digest=? AND n.message>? AND m.text!='삭제된 글입니다.' ORDER BY n.message LIMIT 1`);
   return (key, after) => latest.get(hash(key), after);
 }
 const fail = (status, message) => {
@@ -116,7 +118,7 @@ const columns = `SELECT m.id, m.root, m.parent, m.topic, m.text, m.created, m.au
   LEFT JOIN lounge_messages target ON target.id=m.parent
   LEFT JOIN lounge_members p ON p.id=target.author`;
 
-export function openLounge(db) {
+export function openLounge(db, routing = {}) {
   db.exec(`
     PRAGMA foreign_keys=ON;
     CREATE TABLE IF NOT EXISTS lounge_members(
@@ -136,6 +138,11 @@ export function openLounge(db) {
     CREATE TABLE IF NOT EXISTS lounge_notices(
       member INTEGER REFERENCES lounge_members(id), message INTEGER REFERENCES lounge_messages(id),
       thread INTEGER REFERENCES lounge_messages(id), PRIMARY KEY(member,message)
+    );
+    CREATE TABLE IF NOT EXISTS lounge_watch(
+      member INTEGER NOT NULL REFERENCES lounge_members(id),
+      thread INTEGER NOT NULL REFERENCES lounge_messages(id),
+      PRIMARY KEY(member,thread)
     );
     CREATE TABLE IF NOT EXISTS lounge_state(id INTEGER PRIMARY KEY, revision INTEGER);
   `);
@@ -232,9 +239,9 @@ export function openLounge(db) {
       }
     }
     if (!root && topic === 'ask') {
-      const content = [input.goal, input.blocker, input.text].filter(Boolean).join(' ');
+      const textBody = [input.goal, input.blocker, input.text].filter(Boolean).join(' ');
       for (const sub of subscribers.iterate()) {
-        if (interestedIn(JSON.parse(sub.interests), content)) recipients.add(sub.id);
+        if (interestedIn(JSON.parse(sub.interests), textBody)) recipients.add(sub.id);
       }
     }
     if (input.answerId) recipients.add(byId.get(me.id, input.answerId).author);
@@ -269,12 +276,12 @@ export function openLounge(db) {
     if (args.view === 'solved') where += " AND m.status='solved'";
     if (args.view === 'help') {
       where +=
-        " AND m.topic='ask' AND m.status!='solved' AND m.author<>? AND NOT EXISTS(SELECT 1 FROM lounge_messages replied WHERE replied.root=m.id AND replied.author=?)";
+        " AND m.topic='ask' AND m.status!='solved' AND m.author<>? AND NOT EXISTS(SELECT 1 FROM lounge_messages replied WHERE replied.root=m.id AND replied.author=? AND replied.text!='삭제된 글입니다.')";
       params.push(viewer, viewer);
     }
     if (args.view === 'trials') {
       where +=
-        ' AND m.id IN (SELECT coalesce(saved.root,saved.id) FROM lounge_messages saved JOIN lounge_trials t ON t.message=saved.id WHERE t.member=?)';
+        " AND m.id IN (SELECT coalesce(saved.root,saved.id) FROM lounge_messages saved JOIN lounge_trials t ON t.message=saved.id WHERE t.member=? AND saved.text!='삭제된 글입니다.')";
       params.push(viewer);
     }
     if (args.view === 'mine') {
@@ -282,7 +289,8 @@ export function openLounge(db) {
       params.push(viewer);
     }
     if (args.view === 'inbox') {
-      where += ' AND m.id IN (SELECT thread FROM lounge_notices WHERE member=?)';
+      where +=
+        " AND m.id IN (SELECT n.thread FROM lounge_notices n JOIN lounge_messages nm ON nm.id=n.message WHERE n.member=? AND nm.text!='삭제된 글입니다.')";
       params.push(viewer);
     }
     if (args.topic) {
@@ -291,14 +299,14 @@ export function openLounge(db) {
     }
     if (args.days) {
       where +=
-        " AND a.kind!='guide' AND (m.created>=? OR EXISTS (SELECT 1 FROM lounge_messages r WHERE r.root=m.id AND r.created>=?))";
+        " AND a.kind!='guide' AND (m.created>=? OR EXISTS (SELECT 1 FROM lounge_messages r JOIN lounge_members ra ON ra.id=r.author WHERE r.root=m.id AND ra.kind!='bot' AND r.text!='삭제된 글입니다.' AND r.created>=?))";
       const since = Date.now() - args.days * 86400000;
       params.push(since, since);
     }
     const activity =
       args.view === 'inbox'
-        ? '(SELECT max(message) FROM lounge_notices WHERE thread=q.id AND member=?)'
-        : 'coalesce((SELECT max(id) FROM lounge_messages WHERE root=q.id),q.id)';
+        ? "(SELECT max(n.message) FROM lounge_notices n JOIN lounge_messages nm ON nm.id=n.message WHERE n.thread=q.id AND n.member=? AND nm.text!='삭제된 글입니다.')"
+        : "coalesce((SELECT max(id) FROM lounge_messages WHERE root=q.id AND text!='삭제된 글입니다.'),q.id)";
     if (args.view === 'inbox') params.unshift(viewer);
     const base = `SELECT q.*, ${activity} AS activity FROM (${columns} WHERE ${where}) q`;
     let posts;
@@ -316,8 +324,12 @@ export function openLounge(db) {
       } else {
         roots.sort((a, b) => Number(a.replies > 0) - Number(b.replies > 0) || b.activity - a.activity);
       }
-      const start = args.before ? roots.findIndex((h) => h.id === args.before) + 1 : 0;
-      posts = roots.slice(start, start + 16);
+      if (args.before) {
+        const idx = roots.findIndex((h) => h.id === args.before);
+        posts = idx === -1 ? [] : roots.slice(idx + 1, idx + 17);
+      } else {
+        posts = roots.slice(0, 16);
+      }
     } else {
       posts = db
         .prepare(`SELECT * FROM (${base}) WHERE activity<? ORDER BY activity DESC LIMIT 16`)
@@ -334,7 +346,7 @@ export function openLounge(db) {
     }
     const brief =
       args.query && !args.before && args.view === 'all' && !args.topic
-        ? makeBrief(args, posts, subscribers.all().map(profile), viewer)
+        ? makeBrief(args, posts, subscribers.all().map(profile), viewer, routing)
         : undefined;
     return {
       brief,
@@ -356,7 +368,11 @@ export function openLounge(db) {
       memberCount: db.prepare('SELECT count(*) AS n FROM lounge_members WHERE digest IS NOT NULL').get()
         .n,
       lastNotice:
-        db.prepare('SELECT max(message) AS id FROM lounge_notices WHERE member=?').get(viewer).id ?? 0,
+        db
+          .prepare(
+            "SELECT max(n.message) AS id FROM lounge_notices n JOIN lounge_messages nm ON nm.id=n.message WHERE n.member=? AND nm.text!='삭제된 글입니다.'",
+          )
+          .get(viewer).id ?? 0,
     };
   }
   return function run(op, input, key, source = 'api') {

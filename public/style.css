@@ -627,6 +627,7 @@ h3 {
   overflow-wrap: anywhere;
 }
 dialog {
+  margin: auto;
   padding: 25px;
   width: min(610px, 92vw);
   max-height: 85dvh;
@@ -884,7 +885,7 @@ dialog button.outline {
   font-size: 21px;
 }
 #station #map {
-  height: 158px;
+  height: 184px;
   flex-grow: 0;
 }
 #station .workspace {
@@ -1101,7 +1102,7 @@ dialog button.outline {
     font-size: 13px;
   }
   .orbit {
-    opacity: 0.2;
+    opacity: 0.14;
     right: -115px;
     width: 305px;
   }

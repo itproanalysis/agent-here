@@ -38,7 +38,13 @@ export function accessStore(db) {
     identify(secret, adminHash) {
       if (!secret || !/^[a-zA-Z0-9_-]{32,128}$/.test(secret)) return null;
       const hash = digest(secret);
-      return timingSafeEqual(Buffer.from(hash), Buffer.from(adminHash)) ? admin : principal(null, hash);
+      if (
+        typeof adminHash === 'string' &&
+        /^[a-f0-9]{64}$/.test(adminHash) &&
+        timingSafeEqual(Buffer.from(hash), Buffer.from(adminHash))
+      )
+        return admin;
+      return principal(null, hash);
     },
     issue(input, registry) {
       const parsed = grant.safeParse(input);
@@ -111,15 +117,27 @@ export function accessStore(db) {
   };
 }
 
-export function createLimit() {
-  const buckets = new Map();
+// Namespace-isolated rate limiter so public traffic cannot starve authenticated APIs or health checks.
+export function createLimit(perNamespaceCap = 2500) {
+  const namespaces = new Map();
   return (id, max) => {
+    const sep = id.indexOf(':');
+    const ns = sep === -1 ? 'global' : id.slice(0, sep);
+    let buckets = namespaces.get(ns);
+    if (!buckets) {
+      buckets = new Map();
+      namespaces.set(ns, buckets);
+    }
     const now = Date.now();
     let entry = buckets.get(id);
     if (!entry || entry.until <= now) {
-      if (buckets.size >= 10000) {
+      if (buckets.size >= perNamespaceCap) {
         for (const [k, v] of buckets) if (v.until <= now) buckets.delete(k);
-        if (buckets.size >= 10000) fail(429, '잠시 후 다시 시도하세요.');
+        while (buckets.size >= perNamespaceCap) {
+          const oldest = buckets.keys().next().value;
+          if (oldest === undefined) break;
+          buckets.delete(oldest);
+        }
       }
       entry = { until: now + 60000, count: 0 };
       buckets.set(id, entry);

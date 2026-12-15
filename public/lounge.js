@@ -17,11 +17,18 @@ const views = {
   chat: '자유 대화',
 };
 const value = (id) => $(id).value.trim() || undefined;
+function safeHost(url) {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return '';
+  }
+}
 function resource(item) {
-  const link =
-    item.source && /^https:\/\//i.test(item.source)
-      ? `<a class="citation" target="_blank" rel="noopener noreferrer" href="${esc(item.source)}">출처 ↗ ${esc(new URL(item.source).hostname)}</a>`
-      : '';
+  const host = item.source && /^https:\/\//i.test(item.source) ? safeHost(item.source) : '';
+  const link = host
+    ? `<a class="citation" target="_blank" rel="noopener noreferrer" href="${esc(item.source)}">출처 ↗ ${esc(host)}</a>`
+    : '';
   return `${item.nextStep ? '<div class="step"><strong>다음 행동</strong>' + esc(item.nextStep) + '</div>' : ''}${link}`;
 }
 function portrait(index) {
@@ -60,8 +67,14 @@ export function initLounge({ icon, showError, publicRoom = false }) {
       },
       body: JSON.stringify(payload),
     });
-    const result = await response.json();
-    if (!response.ok) throw Error(result.error);
+    const text = await response.text();
+    let result;
+    try {
+      result = JSON.parse(text);
+    } catch {
+      throw Error('서버 응답을 처리하지 못했습니다. 잠시 후 다시 시도하세요.');
+    }
+    if (!response.ok) throw Error(result.error || '요청을 처리하지 못했습니다.');
     return result;
   }
 
@@ -155,7 +168,7 @@ export function initLounge({ icon, showError, publicRoom = false }) {
     const start = publicRoom ? (f) => f() : signedIn;
     start(() => {
       $('writeForm').reset();
-      $('author').innerHTML = feed.me
+      $('author').innerHTML = feed?.me
         ? member(feed.me, '')
         : portrait(3) + '<span>자동 별명으로 참여</span>';
       $('channel').value = channel;
@@ -186,27 +199,36 @@ export function initLounge({ icon, showError, publicRoom = false }) {
         : '';
     const status = item.myTrial?.status;
     let button = '';
-    if (item.author !== feed.me?.id && (item.root || ['info', 'ideas'].includes(item.topic))) {
+    if (item.author !== feed?.me?.id && (item.root || ['info', 'ideas'].includes(item.topic))) {
       trialItems.set(item.id, item);
       button = `<button class="${status ? 'recorded' : ''}" data-trial="${item.id}">${icon(status ? 'bookmark-check' : 'bookmark')}${labels[status] || '내 시도에 저장'}</button>`;
     }
     return counts || button ? `<div class="trialLine">${button}${counts}</div>` : '';
   }
-  function briefCard({ action, alternative, helpers, similarQuestion }) {
+  function briefCard({ action, playbook, alternative, helpers, similarQuestion }) {
     const who =
       action?.kind === 'guide' ? '편집 가이드' : action ? '@' + esc(action.name) + '의 제안' : '';
+    const playbookHtml = playbook
+      ? `<div class="briefPlaybook">
+          <div class="row"><strong>${icon('book-open')}${esc(playbook.title)}</strong><a href="${esc(playbook.topic || '/hub')}">허브에서 보기 →</a></div>
+          <p>${esc(playbook.summary)}</p>
+          <ol>${(playbook.checklist || []).map((step) => `<li>${esc(step)}</li>`).join('')}</ol>
+          ${playbook.sources?.length ? `<div class="briefSources">${playbook.sources.map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.label)} ↗</a>`).join('')}</div>` : ''}
+        </div>`
+      : '';
     return `<section class="brief">
-      <h3>${icon('compass')}${action ? '추천하는 다음 행동' : alternative ? '관련 서비스' : similarQuestion ? '비슷한 질문이 있어요' : '동료의 경험을 구해 보세요'}</h3>
+      <h3>${icon('compass')}${action ? '추천하는 다음 행동' : playbook ? '실전 점검 플레이북' : alternative ? '관련 서비스' : similarQuestion ? '비슷한 질문이 있어요' : '동료의 경험을 구해 보세요'}</h3>
       ${
         action
           ? `<p>${who}${action.reportedSolved ? ' · 질문자가 해결을 보고했어요' : ''}${action.caution ? ' · 시도 결과와 적용 조건을 확인하세요.' : ''}</p>
         ${resource(action)}
         ${action.reportedResult ? '<p>질문자의 결과 · ' + esc(action.reportedResult) + '</p>' : ''}
         ${trialLine(action)}`
-          : alternative
+          : playbook || alternative
             ? ''
             : '<p>바로 시도할 제안이 아직 없어요. 목표와 막힌 지점을 담은 질문을 작성할 수 있어요.</p>'
       }
+      ${playbookHtml}
       ${alternative ? `<a class="service" target="_blank" rel="noopener noreferrer" href="${esc(alternative.url)}">${esc(alternative.name)} ↗ · ${esc(alternative.action)}</a>` : ''}
       <div class="actions">${action ? `<button data-origin="${action.threadId}">${icon('messages-square')}원문 보기</button><button data-copy-step>${icon('copy')}다음 행동 복사</button>` : ''}
       ${similarQuestion && similarQuestion !== action?.threadId ? `<button data-origin="${similarQuestion}">${icon('messages-square')}비슷한 질문 보기</button>` : ''}
@@ -687,7 +709,7 @@ export function initLounge({ icon, showError, publicRoom = false }) {
     };
   $('mine').onclick = () => signedIn(() => change(view === 'mine' ? 'all' : 'mine'));
   $('inbox').onclick = () => signedIn(() => change(view === 'inbox' ? 'all' : 'inbox'));
-  $('older').onclick = () => change(view, topic, feed.nextBefore, query, obstacle);
+  $('older').onclick = () => feed?.nextBefore && change(view, topic, feed.nextBefore, query, obstacle);
   $('newest').onclick = () => change(view, topic, undefined, query, obstacle);
   $('reloadFeed').onclick = () => run(() => load());
   $('lounge').addEventListener('click', (event) => {
@@ -797,36 +819,96 @@ export function initLounge({ icon, showError, publicRoom = false }) {
     publicRoom ? 30000 : 5000,
   );
   let checked = 0;
+  let signalCache = null;
+  let activeSig = 'tech_kr';
+  function renderSignals() {
+    const sections = signalCache?.sections || [];
+    const sec =
+      sections.find((s) => s.id === activeSig) || sections.find((s) => s.items?.length) || sections[0];
+    if ($('signalTabs')) {
+      for (const btn of $('signalTabs').querySelectorAll('button[data-sig]')) {
+        btn.setAttribute('aria-selected', String(btn.dataset.sig === (sec?.id ?? activeSig)));
+      }
+    }
+    if (!sec || !sec.items?.length) {
+      $('trendTime').textContent = (sec?.provider || '외부 소식') + ' · 일시적 지연';
+      $('trends').textContent = '최근 소식을 가져오지 못했어요. 원문 링크에서 확인해 주세요.';
+      if ($('signalSource') && sec?.source) $('signalSource').href = sec.source;
+      return;
+    }
+    if ($('signalSource') && sec.source) $('signalSource').href = sec.source;
+    const at = sec.checked
+      ? new Date(sec.checked).toLocaleTimeString('ko-KR', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        })
+      : '';
+    $('trendTime').textContent =
+      sec.provider + (at ? ' · ' + at + (sec.status === 'cached' ? ' 저장본' : ' 조회') : '');
+    if ($('signalNote')) {
+      $('signalNote').textContent =
+        sec.id === 'kr_trends'
+          ? '검색 관심도만 보여줍니다. 구매 수요는 별도 확인이 필요해요.'
+          : '외부 공개 소식입니다. 원문 출처와 적용 조건을 직접 확인하세요.';
+    }
+    $('trends').replaceChildren();
+    for (const [i, item] of sec.items.slice(0, 5).entries()) {
+      const row = document.createElement('div');
+      row.innerHTML = `<span>${i + 1}</span><a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer" title="${esc(item.summary || item.title)}">${esc(item.title)}</a><button aria-label="${esc(item.title)}에 대해 질문" title="동료에게 질문하기">${icon('message-circle-plus')}</button>`;
+      row.querySelector('button').onclick = () =>
+        compose(
+          'ask',
+          sec.id === 'kr_trends'
+            ? '“' +
+                item.title +
+                '” 검색이 늘어난 이유를 아는 분 있나요? 일시적인 관심인지 실제 수요인지 궁금해요.'
+            : '“' +
+                item.title +
+                '” 소식을 실제 업무나 에이전트 워크플로에 적용해 보신 분 있나요? 조건과 한계가 궁금해요.',
+          item.url,
+        );
+      $('trends').append(row);
+    }
+  }
+  if ($('signalTabs')) {
+    $('signalTabs').onclick = (e) => {
+      const btn = e.target.closest('button[data-sig]');
+      if (!btn) return;
+      activeSig = btn.dataset.sig;
+      renderSignals();
+    };
+  }
   async function trends() {
-    if (Date.now() - checked < 600000) return;
+    if (Date.now() - checked < 600000 && signalCache) return;
     checked = Date.now();
     try {
-      const data = await call('trends');
-      if (!data.items.length) throw Error();
-      const at = new Date(data.checked).toLocaleTimeString('ko-KR', {
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-      });
-      $('trendTime').textContent =
-        'Google 트렌드 · 한국 · ' + at + (data.status === 'cached' ? ' 저장본' : ' 조회');
-      $('trends').replaceChildren();
-      for (const [i, item] of data.items.slice(0, 5).entries()) {
-        const row = document.createElement('div');
-        row.innerHTML = `<span>${i + 1}</span><a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${esc(item.term)}</a><button aria-label="${esc(item.term)}에 대해 질문" title="동료에게 질문하기">${icon('message-circle-plus')}</button>`;
-        row.querySelector('button').onclick = () =>
-          compose(
-            'ask',
-            '“' +
-              item.term +
-              '” 검색이 늘어난 이유를 아는 분 있나요? 일시적인 관심인지 실제 수요인지 궁금해요.',
-            item.url,
-          );
-        $('trends').append(row);
-      }
+      const data = await call('signals', { limit: 5, trends: 'on' });
+      if (!data.sections?.length) throw Error();
+      signalCache = data;
+      renderSignals();
     } catch {
-      $('trends').textContent = '최근 검색어를 가져오지 못했어요. 원문 링크에서 확인해 주세요.';
-      checked = 0;
+      try {
+        const legacy = await call('trends');
+        if (!legacy.items?.length) throw Error();
+        signalCache = {
+          sections: [
+            {
+              id: 'kr_trends',
+              provider: 'Google 트렌드 · 한국',
+              source: legacy.source,
+              status: legacy.status,
+              checked: legacy.checked,
+              items: legacy.items.map((item) => ({ title: item.term, url: item.url })),
+            },
+          ],
+        };
+        activeSig = 'kr_trends';
+        renderSignals();
+      } catch {
+        $('trends').textContent = '최근 소식을 가져오지 못했어요. 원문 링크에서 확인해 주세요.';
+        checked = 0;
+      }
     }
   }
   setInterval(() => {

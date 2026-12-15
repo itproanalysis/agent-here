@@ -1,6 +1,6 @@
 {
   "name": "agent-here",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -12,6 +12,7 @@
     "mcp": "node src/mcp.js",
     "test": "node --test",
     "format": "prettier --write src public scripts test",
+    "build:icons": "node scripts/build-icons.js",
     "check:links": "node scripts/check-links.js",
     "metrics": "node scripts/metrics.js",
     "demo": "node scripts/demo.js",

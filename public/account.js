@@ -4,7 +4,7 @@ export function connect() {
   if (account.hosted && !$('accountDialog').open) $('accountDialog').showModal();
 }
 export function canUse(page) {
-  if (page === 'plaza') return true;
+  if (!page || page === 'plaza') return true;
   if (['local', 'admin'].includes(account.role)) return true;
   if (account.role === 'partner') return page === 'partners';
   return ['services', 'station'].includes(page) || (account.role === 'agent' && page !== 'partners');

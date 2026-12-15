@@ -1,6 +1,32 @@
 import { XMLParser } from 'fast-xml-parser';
 export const trendsUrl = 'https://trends.google.com/trending?geo=KR';
 const rss = 'https://trends.google.com/trending/rss?geo=KR';
+
+const namedEntities = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+};
+export function decodeEntities(value) {
+  return String(value ?? '').replace(
+    /&(#x[0-9a-f]{1,6}|#\d{1,7}|amp|lt|gt|quot|apos|nbsp);/gi,
+    (full, token) => {
+      const lower = token.toLowerCase();
+      if (lower in namedEntities) return namedEntities[lower];
+      const code = lower.startsWith('#x') ? parseInt(lower.slice(2), 16) : parseInt(lower.slice(1), 10);
+      if (!Number.isInteger(code) || code < 0x20 || code > 0x10ffff) return full;
+      try {
+        return String.fromCodePoint(code);
+      } catch {
+        return full;
+      }
+    },
+  );
+}
+
 export function parseTrends(xml, now) {
   if (xml.length > 1000000 || /<!DOCTYPE/i.test(xml)) throw Error('Invalid feed');
   const parser = new XMLParser({ parseTagValue: false, processEntities: false });
@@ -18,7 +44,7 @@ export function parseTrends(xml, now) {
         now - published > 48 * 3600_000
       )
         return [];
-      const term = item.title.trim().replaceAll('&amp;', '&').slice(0, 100);
+      const term = decodeEntities(item.title.trim()).slice(0, 100);
       const link = new URL('https://trends.google.com/trends/explore');
       link.searchParams.set('geo', 'KR');
       link.searchParams.set('date', 'now 7-d');

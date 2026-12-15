@@ -464,7 +464,8 @@ aside .panel {
     order: 1;
   }
   .roster,
-  #connect {
+  #connect,
+  #discover {
     order: 2;
   }
   .identity {
@@ -1515,5 +1516,166 @@ aside .panel {
   .story {
     gap: 6px;
     font-size: 13px;
+  }
+}
+
+.signalTabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin: 12px 0 6px;
+  background: #f1f4fa;
+  padding: 3px;
+  border-radius: 9px;
+}
+.signalTabs button {
+  font-size: 12px;
+  padding: 6px 4px;
+  border-radius: 6px;
+  color: #53637d;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.signalTabs button[aria-selected='true'] {
+  background: white;
+  color: var(--blue);
+  font-weight: 700;
+  box-shadow: 0 1px 3px #142b5218;
+}
+.briefPlaybook {
+  margin: 12px 0;
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: white;
+  border: 1px solid #d5e3fb;
+}
+.briefPlaybook strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: #1644a6;
+}
+.briefPlaybook a {
+  font-size: 12px;
+  color: var(--blue);
+}
+.briefPlaybook ol {
+  margin: 8px 0;
+  padding-left: 19px;
+  color: #2f4263;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.briefPlaybook li + li {
+  margin-top: 4px;
+}
+.briefSources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+.hubPage main.wrap {
+  width: min(1040px, 92%);
+}
+.hubPage nav a {
+  font-size: 14px;
+}
+.hubGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+.hubCard {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 18px 20px;
+  background: #fbfcff;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.hubCard h3 {
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.hubCard .row a {
+  font-size: 12px;
+  color: var(--blue);
+  flex-shrink: 0;
+}
+.hubList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 9px;
+}
+.hubList li {
+  display: grid;
+  gap: 2px;
+  padding-top: 8px;
+  border-top: 1px solid #edf1f8;
+}
+.hubList li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.hubList a {
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 13.5px;
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.hubList a:hover {
+  color: var(--blue);
+  text-decoration: underline;
+}
+.hubList small,
+.hubHint,
+.hubEmpty {
+  font-size: 12.5px;
+  color: var(--soft);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.hubCheck {
+  margin: 0;
+  padding-left: 19px;
+  font-size: 13px;
+  color: #2c3e5e;
+  line-height: 1.65;
+  display: grid;
+  gap: 5px;
+}
+.hubLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+.hubLinks a {
+  font-size: 12.5px;
+  color: var(--blue);
+}
+.hubCard code {
+  font-size: 12px;
+  color: #2f5282;
+  background: #eef4ff;
+  padding: 8px 10px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 780px) {
+  .hubGrid {
+    grid-template-columns: 1fr;
   }
 }

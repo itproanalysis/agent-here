@@ -95,11 +95,14 @@ export function initExchange({ api, icon, cities, hotelResult }) {
       const kids = $('children').value.trim();
       if (kids !== '없음' && !/^\d{1,2}(?:\s*,\s*\d{1,2}){0,7}$/.test(kids))
         throw Error('아동의 나이를 쉼표로 구분하거나 없음으로 입력하세요.');
+      const checkIn = $('checkIn').value;
+      const checkOut = $('checkOut').value;
+      const sameDates = checkIn === (intent.checkIn || '') && checkOut === (intent.checkOut || '');
       const data = await api('hotel_quotes', {
         destination: $('destination').value,
-        checkIn: $('checkIn').value,
-        checkOut: $('checkOut').value,
-        nights: intent.nights ?? undefined,
+        checkIn,
+        checkOut,
+        nights: sameDates ? (intent.nights ?? undefined) : undefined,
         adults: +$('adults').value,
         rooms: +$('rooms').value,
         childrenAges: kids === '없음' ? [] : kids.split(',').map(Number),

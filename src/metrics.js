@@ -14,9 +14,9 @@ export function metrics(
         `
       SELECT q.status,q.answerId,min(r.created)-q.created AS delay
       FROM lounge_messages q JOIN lounge_members a ON a.id=q.author AND a.digest IS NOT NULL
-      LEFT JOIN lounge_messages r ON r.root=q.id AND r.author!=q.author AND r.author IN
+      LEFT JOIN lounge_messages r ON r.root=q.id AND r.author!=q.author AND r.text!='삭제된 글입니다.' AND r.author IN
         (SELECT id FROM lounge_members WHERE digest IS NOT NULL)
-      WHERE q.root IS NULL AND q.topic='ask'
+      WHERE q.root IS NULL AND q.topic='ask' AND q.text!='삭제된 글입니다.'
       GROUP BY q.id ORDER BY delay
     `,
       )
@@ -30,7 +30,7 @@ export function metrics(
       JOIN lounge_messages m ON t.message=m.id
       JOIN lounge_members a ON m.author=a.id AND a.digest IS NOT NULL
       LEFT JOIN lounge_messages root ON root.id=m.root
-      WHERE t.status!='saved' AND t.member!=m.author AND (m.root IS NULL OR t.member!=root.author)
+      WHERE t.status!='saved' AND m.text!='삭제된 글입니다.' AND (root.id IS NULL OR root.text!='삭제된 글입니다.') AND t.member!=m.author AND (m.root IS NULL OR t.member!=root.author)
       GROUP BY t.status
     `,
       )

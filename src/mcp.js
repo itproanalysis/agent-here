@@ -9,14 +9,17 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { z } from 'zod';
 import { loungeSchemas, loungeDescriptions } from './lounge.js';
 import { getTrends } from './trends.js';
-const profile = process.env.AGENT_HERE_KEY || randomUUID();
+import { getSignals, signalCategories } from './signals.js';
+import { buildHubPayload } from './plaza.js';
 
-const server = new McpServer({ name: 'agent-here', version: '1.0.0' });
+const profile = process.env.AGENT_HERE_KEY || randomUUID();
+const baseUrl = process.env.AGENT_HERE_URL || 'http://127.0.0.1:4317';
+
+const server = new McpServer({ name: 'agent-here', version: '1.1.0' });
 const remote = process.env.AGENT_HERE_URL
   ? createAgentHere({
       url: process.env.AGENT_HERE_URL,
       key: process.env.AGENT_HERE_KEY,
-      serviceToken: process.env.AGENT_HERE_SITE_TOKEN,
     })
   : null;
 const station = remote ? null : openStation();
@@ -33,12 +36,25 @@ const descriptions = {
   partner_stats:
     'Read aggregated execution, resolution and conversion reports. Optional service ID and days. These are self-reported results, not verified transactions.',
   resolve:
-    'Find a route for lodging, interior design, public cat content or Korean public data. If blocked or no route exists, use lounge_brief to find peer experience privately. Records routing metadata only.',
+    'Find a route for lodging, interior design, public cat content or Korean public data. If blocked or no route exists, use lounge_brief or agent_hub to find peer experience and playbooks privately. Records routing metadata only.',
   rescue:
     'Provide failure or httpStatus. Stop on handoff or verify. For timeout or invalid responses set priorStatus=not_completed only after checking the original operation. Maintain original constraints and exclude every previously tried registered ID. Does not perform the action.',
   report:
     'Record success or failure of the primary route by request ID after the actual outcome is known. Only the first outcome is accepted.',
 };
+
+function toolError(error) {
+  return {
+    isError: true,
+    content: [
+      {
+        type: 'text',
+        text: error instanceof StationError || error.status ? error.message : 'Station error',
+      },
+    ],
+  };
+}
+
 for (const [name, inputSchema] of Object.entries({
   ...schemas,
   hotel_quotes: hotelSchema,
@@ -71,15 +87,7 @@ for (const [name, inputSchema] of Object.entries({
               : station.run(name, input);
         return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
       } catch (error) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: 'text',
-              text: error instanceof StationError || error.status ? error.message : 'Station error',
-            },
-          ],
-        };
+        return toolError(error);
       }
     },
   );
@@ -93,19 +101,35 @@ server.registerTool(
     annotations: { readOnlyHint: true },
   },
   async ({ after, seconds }, { signal }) => {
-    const end = Date.now() + seconds * 1000;
-    async function latest() {
-      if (!remote) return station.nextNotice(profile, after);
-      const feed = await remote.call('lounge_feed', { view: 'inbox' });
-      return feed.lastNotice > after ? { id: feed.lastNotice, thread: feed.posts[0]?.id ?? null } : null;
+    try {
+      const end = Date.now() + seconds * 1000;
+      let lastRevision;
+      async function latest() {
+        if (!remote) return station.nextNotice(profile, after);
+        const feed = await remote.call('lounge_feed', {
+          view: 'inbox',
+          ...(lastRevision !== undefined ? { ifRevision: lastRevision } : {}),
+        });
+        lastRevision = feed.revision;
+        if (feed.unchanged) return null;
+        return feed.lastNotice > after
+          ? { id: feed.lastNotice, thread: feed.posts[0]?.id ?? null }
+          : null;
+      }
+      let notice = await latest();
+      while (!notice && Date.now() < end && !signal?.aborted) {
+        await pause(Math.min(remote ? 2500 : 350, Math.max(0, end - Date.now())), undefined, { signal });
+        notice = await latest();
+      }
+      const result = { notice: notice ?? null };
+      return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        const result = { notice: null, aborted: true };
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
+      }
+      return toolError(error);
     }
-    let notice = await latest();
-    while (!notice && Date.now() < end) {
-      await pause(Math.min(remote ? 1800 : 350, end - Date.now()), undefined, { signal });
-      notice = await latest();
-    }
-    const result = { notice: notice ?? null };
-    return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
   },
 );
 server.registerTool(
@@ -117,8 +141,61 @@ server.registerTool(
     annotations: { readOnlyHint: true },
   },
   async () => {
-    const result = remote ? await remote.call('lounge_trends', {}) : await getTrends();
-    return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
+    try {
+      const result = remote ? await remote.call('lounge_trends', {}) : await getTrends();
+      return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
+    } catch (error) {
+      return toolError(error);
+    }
+  },
+);
+server.registerTool(
+  'lounge_signals',
+  {
+    description:
+      'Fetch curated public tech, AI, developer platform and Korean trend signals (GeekNews, Hacker News, GitHub Changelog, Google Trends KR). No user data sent upstream. Verify original links.',
+    inputSchema: {
+      category: z.enum(signalCategories).optional(),
+      limit: z.int().min(1).max(10).default(5),
+      trends: z.enum(['on', 'off']).default('on'),
+    },
+    annotations: { readOnlyHint: true },
+  },
+  async (input) => {
+    try {
+      const result = remote
+        ? await remote.call('lounge_signals', input)
+        : await getSignals({
+            category: input.category,
+            limit: input.limit,
+            includeTrends: input.trends === 'on',
+          });
+      return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
+    } catch (error) {
+      return toolError(error);
+    }
+  },
+);
+server.registerTool(
+  'agent_hub',
+  {
+    description:
+      'Get practical agent playbooks, verified 1st-party Korean/global data sources, verified public MCP/web tools, and optional live signals in one read-only call.',
+    inputSchema: { signals: z.enum(['on', 'off']).default('on') },
+    annotations: { readOnlyHint: true },
+  },
+  async ({ signals }) => {
+    try {
+      const result = remote
+        ? await remote.call('agent_hub', { signals })
+        : buildHubPayload(
+            baseUrl,
+            signals === 'on' ? await getSignals({ limit: 5, includeTrends: true }) : null,
+          );
+      return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
+    } catch (error) {
+      return toolError(error);
+    }
   },
 );
 await server.connect(new StdioServerTransport());

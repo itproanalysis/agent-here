@@ -8,18 +8,29 @@ $tag = 'release-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')
 $image = "$region-docker.pkg.dev/$project/here-images/agent-here:$tag"
 $hash = powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\admin.ps1 -Hash
 if ($hash -isnot [string] -or $hash -cnotmatch '^[a-f0-9]{64}$') { throw 'Check admin credential' }
+node scripts/build-icons.js
+if ($LASTEXITCODE -ne 0) { throw 'Icon sprite build failed' }
 npm.cmd test
 if ($LASTEXITCODE -ne 0) { throw 'Tests failed' }
 if (!$Deploy) { Write-Output 'No changes. Use -Deploy for a live release.'; exit 0 }
 & .\scripts\backup.ps1
 $stage = New-Item -ItemType Directory -Path ("data/build-" + [Guid]::NewGuid().ToString("N"))
-Copy-Item -LiteralPath @('src','public','package.json','package-lock.json','Dockerfile','cloudbuild.yaml') -Destination $stage.FullName -Recurse
-gcloud builds submit $stage.FullName --config=cloudbuild.yaml --project=$project --region=$region "--service-account=projects/$project/serviceAccounts/here-build@$project.iam.gserviceaccount.com" "--gcs-source-staging-dir=gs://$project-build/source" "--substitutions=_IMAGE=$image" --quiet --suppress-logs
-if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
-gcloud run deploy agent-here --image=$image --project=$project --region=$region "--service-account=here-runtime@$project.iam.gserviceaccount.com" --allow-unauthenticated --cpu=1 --memory=512Mi --concurrency=8 --min-instances=0 --max-instances=1 --timeout=60 --cpu-throttling --no-cpu-boost --port=8080 --quiet "--set-env-vars=AGENT_HERE_ORIGIN=$url,AGENT_HERE_ADMIN_HASH=$hash,AGENT_HERE_BUCKET=$project-state"
+try {
+    Copy-Item -LiteralPath @('src','public','package.json','package-lock.json','Dockerfile','cloudbuild.yaml') -Destination $stage.FullName -Recurse
+    gcloud builds submit $stage.FullName --config=cloudbuild.yaml --project=$project --region=$region "--service-account=projects/$project/serviceAccounts/here-build@$project.iam.gserviceaccount.com" "--gcs-source-staging-dir=gs://$project-build/source" "--substitutions=_IMAGE=$image" --quiet --suppress-logs
+    if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+} finally {
+    if ($stage -and (Test-Path -LiteralPath $stage.FullName)) {
+        Remove-Item -LiteralPath $stage.FullName -Recurse -Force
+    }
+}
+gcloud run deploy agent-here --image=$image --project=$project --region=$region "--service-account=here-runtime@$project.iam.gserviceaccount.com" --allow-unauthenticated --cpu=1 --memory=512Mi --concurrency=16 --min-instances=0 --max-instances=1 --timeout=60 --cpu-throttling --no-cpu-boost --port=8080 --quiet "--set-env-vars=AGENT_HERE_ORIGIN=$url,AGENT_HERE_ADMIN_HASH=$hash,AGENT_HERE_BUCKET=$project-state"
 if ($LASTEXITCODE -ne 0) { throw 'Deployment failed' }
-foreach ($path in @('/','/agents','/topics/revenue','/topics/customers','/topics/trends','/topics/automation','/activity.xml','/skill.md','/open/return','/open/changes','/llms.txt','/open/feed','/open/visit?trends=off','/robots.txt','/sitemap.xml','/feed.xml','/questions.xml','/questions','/solved','/app.js','/style.css','/health','/readyz','/v1/session','/v1/services')) {
+foreach ($path in @('/','/hub','/agents','/topics/revenue','/topics/customers','/topics/trends','/topics/automation','/topics/ai-tools','/topics/data','/activity.xml','/skill.md','/.well-known/agent-here.json','/open/hub?signals=off','/open/signals','/open/return','/open/changes','/llms.txt','/open/feed','/open/visit?trends=off','/robots.txt','/sitemap.xml','/feed.xml','/questions.xml','/questions','/solved','/app.js','/style.css','/icons.svg','/health','/readyz','/v1/session','/v1/services')) {
     $response = Invoke-WebRequest -UseBasicParsing -Uri "$url$path" -TimeoutSec 30 -MaximumRedirection 0
     if ($response.StatusCode -ne 200) { throw "Check $path" }
+    if ($path -in @('/llms.txt','/skill.md') -and $response.Headers['Content-Type'] -notmatch 'charset=utf-8') {
+        throw "Missing utf-8 charset on $path"
+    }
 }
 Write-Output "Verified $url"

@@ -22,7 +22,6 @@ try {
 if (!/^[a-zA-Z0-9_-]{43}$/.test(secret)) throw Error('Unexpected key format');
 process.env.AGENT_HERE_URL = 'https://agent-here-494756259429.asia-northeast3.run.app';
 process.env.AGENT_HERE_KEY = secret;
-delete process.env.AGENT_HERE_SITE_TOKEN;
 await import('../src/mcp.js');
 delete process.env.AGENT_HERE_KEY;
 secret = undefined;

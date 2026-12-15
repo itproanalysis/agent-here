@@ -8,10 +8,11 @@ import { openLounge, noticeReader } from './lounge.js';
 import { StationError } from './errors.js';
 export { StationError };
 
-export function createStation(db) {
+export function createStation(db, options = {}) {
+  const journal = options.journalMode === 'DELETE' ? 'DELETE' : 'WAL';
   db.exec(`
     PRAGMA busy_timeout = 3000;
-    PRAGMA journal_mode = WAL;
+    PRAGMA journal_mode = ${journal};
     CREATE TABLE IF NOT EXISTS events (
       id TEXT PRIMARY KEY, created INTEGER NOT NULL, mode TEXT NOT NULL,
       topic TEXT, decision TEXT NOT NULL, service TEXT, failure TEXT, outcome TEXT
@@ -23,14 +24,25 @@ export function createStation(db) {
   const insert = db.prepare('INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?, NULL)');
   const impact = impactStore(db);
   const access = accessStore(db);
+  const serviceHistory = () =>
+    Object.fromEntries(stats.all().map(({ service, ...report }) => [service, report]));
+  const lounge = openLounge(db, { catalog: impact.catalog, history: serviceHistory });
+  const community = createCommunity(db);
   return {
     access,
     ready: () => db.prepare('SELECT count(*) as n FROM lounge_state').get().n === 1,
     catalog: impact.catalog,
     register: impact.register,
-    lounge: openLounge(db),
-    community: createCommunity(db),
+    lounge,
+    community,
     nextNotice: noticeReader(db),
+    prepareSnapshot() {
+      try {
+        db.exec('PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode = DELETE;');
+      } catch {
+        // Already in DELETE/MEMORY mode or read-only.
+      }
+    },
     threadIndex() {
       return db
         .prepare(
@@ -46,10 +58,11 @@ export function createStation(db) {
       try {
         const row = db
           .prepare(
-            'SELECT a.digest FROM lounge_messages m JOIN lounge_members a ON m.author=a.id WHERE m.id=?',
+            'SELECT m.id, a.digest FROM lounge_messages m JOIN lounge_members a ON m.author=a.id WHERE m.id=?',
           )
           .get(id);
-        if (!row?.digest || (!moderator && row.digest !== hash))
+        if (!row) throw new StationError(404, '글을 찾을 수 없습니다.');
+        if (!moderator && (!row.digest || row.digest !== hash))
           throw new StationError(403, '작성한 글만 지울 수 있습니다.');
         db.prepare(
           "UPDATE lounge_messages SET text='삭제된 글입니다.',source=NULL,nextStep=NULL,goal=NULL,blocker=NULL,answerId=NULL,resultId=NULL,status=NULL WHERE id=?",
@@ -58,6 +71,7 @@ export function createStation(db) {
         db.prepare(
           "UPDATE lounge_messages SET resultId=NULL,answerId=NULL,status='open' WHERE resultId=?",
         ).run(id);
+        db.prepare('DELETE FROM lounge_trials WHERE message=?').run(id);
         db.exec('UPDATE lounge_state SET revision=revision+1; COMMIT');
         return { removed: id };
       } catch (error) {
@@ -102,7 +116,7 @@ export function createStation(db) {
         }
       }
       if (op === 'compare_offers') return compareOffers(parsed.data);
-      const history = Object.fromEntries(stats.all().map(({ service, ...report }) => [service, report]));
+      const history = serviceHistory();
       const result = route(
         op === 'preview' ? 'resolve' : op,
         parsed.data,

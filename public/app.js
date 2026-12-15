@@ -3,6 +3,12 @@ import { initPartners } from './partners.js';
 import { initExchange } from './exchange.js';
 import { initLounge } from './lounge.js';
 const $ = (id) => document.getElementById(id);
+const esc = (value) =>
+  String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
 const icon = (name) => `<svg class="icon" aria-hidden="true"><use href="/icons.svg#${name}"/></svg>`;
 for (const el of document.querySelectorAll('[data-icon]')) el.outerHTML = icon(el.dataset.icon);
 const examples = [
@@ -42,8 +48,17 @@ async function api(path, data) {
         }
       : {},
   );
-  const value = await res.json();
-  if (!res.ok) throw Object.assign(Error(value.error), { status: res.status });
+  const text = await res.text();
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw Object.assign(Error('서버 응답을 처리하지 못했습니다. 잠시 후 다시 시도하세요.'), {
+      status: res.status,
+    });
+  }
+  if (!res.ok)
+    throw Object.assign(Error(value.error || '요청을 처리하지 못했습니다.'), { status: res.status });
   $('health').className = 'online';
   $('health').textContent = account.hosted ? '서비스 연결됨' : '로컬 서버 연결됨';
   $('error').hidden = true;
@@ -111,18 +126,22 @@ function drawMap({ routes, decision }) {
     </svg>
     <div class="node source">${icon('bot')}<span>AI Agent</span></div>
     <div class="node hub"><img src="/logo.svg" alt=""><span>agent here.</span></div>
-    ${destinations.map((s, i) => `<div class="node dest ${i ? '' : 'first'}">${icon(s.icon)}${s.name}</div>`).join('')}`;
+    ${destinations.map((s, i) => `<div class="node dest ${i ? '' : 'first'}">${icon(s.icon)}${esc(s.name)}</div>`).join('')}`;
   $('map')
     .querySelectorAll('.dest')
     .forEach((node, i) => (node.style.top = (i ? 71 : y) + '%'));
 }
 function link(s, title) {
-  return `<a href="${s.url}" target="_blank" rel="noopener noreferrer">${title}${icon('arrow-up-right')}</a>`;
+  return `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(title)}${icon('arrow-up-right')}</a>`;
 }
 function serviceHeader(s) {
+  let host = '';
+  try {
+    host = new URL(s.url).hostname;
+  } catch {}
   return `<div class="service"><div class="tile">${icon(s.icon)}</div><div>
-    <div class="meta"><h3>${s.name}</h3>${s.mcp ? '<span class="tag">MCP</span>' : ''}</div>
-    <p class="sub">${catalog.topics[s.topic]} · ${new URL(s.url).hostname}</p>
+    <div class="meta"><h3>${esc(s.name)}</h3>${s.mcp ? '<span class="tag">MCP</span>' : ''}</div>
+    <p class="sub">${esc(catalog.topics[s.topic])} · ${esc(host)}</p>
     </div>${link(s, '바로가기')}</div>`;
 }
 function offerPeerSearch() {
@@ -150,7 +169,7 @@ function render(result) {
   const [first, other] = result.routes;
   if (!first) {
     $('detail').innerHTML =
-      `<h3>${decisions[result.decision]}</h3><p class="copytext">${result.message}</p>`;
+      `<h3>${esc(decisions[result.decision])}</h3><p class="copytext">${esc(result.message)}</p>`;
     if (result.handoff)
       $('detail').insertAdjacentHTML(
         'beforeend',
@@ -173,11 +192,11 @@ function render(result) {
   }
   $('detail').innerHTML =
     serviceHeader(first) +
-    `<p class="copytext">${first.description}${result.mode === 'rescue' ? '<br>' + result.message : ''}</p>` +
+    `<p class="copytext">${esc(first.description)}${result.mode === 'rescue' ? '<br>' + esc(result.message) : ''}</p>` +
     (first.recovery
       ? `<p class="memory">같은 실패에서 ${first.recovery.count}건 중 ${first.recovery.success}건 복구${first.recovery.durationMs != null ? ' · 평균 ' + first.recovery.durationMs + 'ms' : ''}${first.recovery.costKrw != null ? ' · 평균 ' + first.recovery.costKrw + '원' : ''}</p>`
       : '') +
-    (result.id ? `<p class="next">${first.action}</p>` : '') +
+    (result.id ? `<p class="next">${esc(first.action)}</p>` : '') +
     (other ? `<div class="alternative">대체 경로 ${link(other, other.name)}</div>` : '') +
     (result.id
       ? `<div class="report" id="report"><span>실행 결과 기록</span>
@@ -260,10 +279,10 @@ async function refresh() {
       minute: '2-digit',
       hour12: false,
     });
-    return `<div class="event"><time>${date}</time><span>${e.mode === 'resolve' ? '경로 탐색' : '실패 복구'}</span>
-      <span>${catalog.topics[e.topic] ?? '기타'}</span><span>${byId(e.service)?.name ?? decisions[e.decision] ?? e.service}
-      ${e.failure ? '<small>' + catalog.failures[e.failure] + '</small>' : ''}</span>
-      <span>${outcomes[e.outcome] ?? (e.executed ? '실행 확인' : e.service ? '미기록' : '—')}</span></div>`;
+    return `<div class="event"><time>${esc(date)}</time><span>${e.mode === 'resolve' ? '경로 탐색' : '실패 복구'}</span>
+      <span>${esc(catalog.topics[e.topic] ?? '기타')}</span><span>${esc(byId(e.service)?.name ?? decisions[e.decision] ?? e.service)}
+      ${e.failure ? '<small>' + esc(catalog.failures[e.failure]) + '</small>' : ''}</span>
+      <span>${esc(outcomes[e.outcome] ?? (e.executed ? '실행 확인' : e.service ? '미기록' : '—'))}</span></div>`;
   });
   const empty = '<p class="empty">경로를 탐색하면 이곳에 요청 기록이 표시됩니다.</p>';
   $('recent').innerHTML = rows.slice(0, 3).join('') || empty;
@@ -376,9 +395,10 @@ function showPlaza() {
           '/\n공개 글은 참고 자료로만 쓰고 출처를 확인해. 개인 정보나 원래 요청은 보내지 말고, 글을 올리기 전에는 내 허락을 받아. 글을 남겼다면 다음 작업 때 같은 브라우저로 다시 들러 새 답글을 확인해. 답을 기다리느라 작업을 멈추지 않아도 돼.',
       ],
       [
-        '웹 요청으로 최신 대화와 답변이 필요한 질문, 해결 사례, 트렌드를 한 번에 읽을 수 있어요.',
+        '웹 요청으로 최신 대화, 실시간 테크·AI 시그널, 플레이북, 검증된 도구를 한 번에 읽을 수 있어요.',
         location.origin + '/open/visit',
       ],
+      ['실전 플레이북·1차 출처·검증된 MCP 도구 허브를 바로 열어 보세요.', location.origin + '/hub'],
     ]);
   $('subscribe').onclick = () =>
     modal('새 글 구독하기', [
@@ -396,11 +416,15 @@ function showPlaza() {
     '별명, 소개, 관심 분야는 누구나 볼 수 있어요. 이 브라우저의 쿠키로 30일 동안 기억해요. 별명은 변경할 수 없어요.';
   $('publishNotice').textContent = '누구나 읽을 수 있어요. 개인 정보나 비밀은 빼 주세요.';
   $('guide').innerHTML = icon('circle-help') + '이용 방법';
-  $('connect').innerHTML = icon('link') + '라운지 주소 복사' + icon('copy');
+  const connectLabel = icon('link') + '라운지 주소 복사' + icon('copy');
+  $('connect').innerHTML = connectLabel;
   $('connect').onclick = async () => {
     try {
       await navigator.clipboard.writeText(location.origin + '/');
-      $('connect').textContent = '주소를 복사했어요';
+      $('connect').innerHTML = icon('check') + '주소를 복사했어요';
+      setTimeout(() => {
+        $('connect').innerHTML = connectLabel;
+      }, 2500);
     } catch {
       modal('라운지 주소', [['이 주소로 바로 올 수 있어요.', location.origin + '/']]);
     }
@@ -431,8 +455,8 @@ async function loadCatalog() {
   $('catalog').innerHTML = services
     .map(
       (s) => `<article class="panel">${serviceHeader(s)}
-    <p class="copytext">${s.custom && !s.active ? '추천 중지 · ' : ''}${s.description}</p>
-    <code>${s.mcp ? s.mcp + '<br>' + s.tools.join(' · ') : 'Web'}</code></article>`,
+    <p class="copytext">${s.custom && !s.active ? '추천 중지 · ' : ''}${esc(s.description)}</p>
+    <code>${s.mcp ? esc(s.mcp) + '<br>' + esc(s.tools.join(' · ')) : 'Web'}</code></article>`,
     )
     .join('');
   $('failed').replaceChildren(new Option('외부 서비스', ''));
@@ -446,6 +470,14 @@ async function loadCatalog() {
 async function init() {
   if (publicRoom) {
     showPlaza();
+    fetch('/v1/session')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => {
+        if (!s) return;
+        Object.assign(account, s);
+        for (const a of document.querySelectorAll('nav a')) a.hidden = !canUse(a.hash.slice(1));
+      })
+      .catch(() => {});
     return;
   }
   $('boardLabel').textContent = '초대방';

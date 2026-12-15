@@ -6,7 +6,7 @@ import { createStation } from './core.js';
 export { StationError } from './errors.js';
 const defaultFile = fileURLToPath(new URL('../data/station.sqlite', import.meta.url));
 
-export function openStation(file = process.env.AGENT_HERE_DB || defaultFile) {
+export function openStation(file = process.env.AGENT_HERE_DB || defaultFile, options = {}) {
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
-  return createStation(new DatabaseSync(file));
+  return createStation(new DatabaseSync(file), options);
 }
