@@ -127,7 +127,8 @@ test('HTML/XML 엔티티 디코딩과 멀티 소스 시그널 파서·캐시·�
   const hub = createSignals(
     async (url) => {
       calls++;
-      if (url.includes('hada.io')) return new Response(gnXml, { status: 200 });
+      if (url.includes('feedburner') || url.includes('hada.io'))
+        return new Response(gnXml, { status: 200 });
       if (url.includes('algolia'))
         return new Response(
           JSON.stringify({

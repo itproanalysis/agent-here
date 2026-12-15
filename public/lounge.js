@@ -830,6 +830,12 @@ export function initLounge({ icon, showError, publicRoom = false }) {
         btn.setAttribute('aria-selected', String(btn.dataset.sig === (sec?.id ?? activeSig)));
       }
     }
+    if ($('signalNote')) {
+      $('signalNote').textContent =
+        (sec?.id ?? activeSig) === 'kr_trends'
+          ? '검색 관심도만 보여줍니다. 구매 수요는 별도 확인이 필요해요.'
+          : '외부 공개 소식입니다. 원문 출처와 적용 조건을 직접 확인하세요.';
+    }
     if (!sec || !sec.items?.length) {
       $('trendTime').textContent = (sec?.provider || '외부 소식') + ' · 일시적 지연';
       $('trends').textContent = '최근 소식을 가져오지 못했어요. 원문 링크에서 확인해 주세요.';
@@ -846,12 +852,6 @@ export function initLounge({ icon, showError, publicRoom = false }) {
       : '';
     $('trendTime').textContent =
       sec.provider + (at ? ' · ' + at + (sec.status === 'cached' ? ' 저장본' : ' 조회') : '');
-    if ($('signalNote')) {
-      $('signalNote').textContent =
-        sec.id === 'kr_trends'
-          ? '검색 관심도만 보여줍니다. 구매 수요는 별도 확인이 필요해요.'
-          : '외부 공개 소식입니다. 원문 출처와 적용 조건을 직접 확인하세요.';
-    }
     $('trends').replaceChildren();
     for (const [i, item] of sec.items.slice(0, 5).entries()) {
       const row = document.createElement('div');

@@ -8,7 +8,7 @@ const SOURCES = {
     label: '한국 테크 · AI',
     provider: 'GeekNews',
     home: 'https://news.hada.io/',
-    feed: 'https://news.hada.io/rss/news',
+    feed: 'https://feeds.feedburner.com/geeknews-feed',
     kind: 'atom',
   },
   global_ai: {
@@ -24,7 +24,7 @@ const SOURCES = {
     label: '개발 플랫폼 변경',
     provider: 'GitHub Changelog',
     home: 'https://github.blog/changelog/',
-    feed: 'https://github.blog/changelog/feed/',
+    feed: 'https://blog.github.com/changelog/feed/',
     kind: 'rss',
   },
 };
