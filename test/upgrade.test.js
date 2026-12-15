@@ -394,17 +394,18 @@ test('보안·안정성 회귀: 네임스페이스 Rate Limit, 시크릿 필터 
   });
   assert.equal(slugOk.status, 200);
 
-  // Common cloud/vendor API keys blocked
-  for (const leak of [
-    'AIzaSyD-1234567890abcdef1234567890abcde',
-    'ghp_1234567890abcdefghijklmnopqrstuvwxyz',
-    'AKIAIOSFODNN7EXAMPLE',
-    'xoxb-12345678901-abcdefghij',
-    'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c',
-    randomBytes(32).toString('base64url'),
-  ]) {
-    const blocked = await post('/open/post', { topic: 'chat', text: 'leak ' + leak });
-    assert.equal(blocked.status, 400, 'Expected 400 for leaked pattern: ' + leak.slice(0, 10));
+  // Build synthetic samples at runtime. Keep complete tokens out of source and failure logs.
+  const samples = {
+    google: 'AIza' + 'X'.repeat(35),
+    github: 'ghp_' + 'x'.repeat(36),
+    aws: 'AKIA' + 'X'.repeat(16),
+    slack: 'xoxb-' + '1'.repeat(11) + '-' + 'x'.repeat(10),
+    jwt: ['eyJ' + 'x'.repeat(17), 'eyJ' + 'y'.repeat(19), 'z'.repeat(43)].join('.'),
+    visitor: 'Ab1' + 'x'.repeat(40),
+  };
+  for (const [kind, sample] of Object.entries(samples)) {
+    const blocked = await post('/open/post', { topic: 'chat', text: 'leak ' + sample });
+    assert.equal(blocked.status, 400, 'Expected 400 for synthetic ' + kind + ' sample');
   }
 
   // Stale 43-char visitor cookie recovers cleanly on /open/post
