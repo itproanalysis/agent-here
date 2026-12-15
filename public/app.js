@@ -637,7 +637,9 @@ async function loadCatalog() {
   const failure = $('failure').value;
   catalog = await api('services');
   const { services, failures } = catalog;
-  $('catalog').innerHTML = services
+  const topicRank = { docs: 0, security: 1, data: 2, hotel: 3, interior: 4, cats: 5 };
+  const ordered = services.slice().sort((a, b) => (topicRank[a.topic] ?? 9) - (topicRank[b.topic] ?? 9));
+  $('catalog').innerHTML = ordered
     .map(
       (s) => `<article class="panel">${serviceHeader(s)}
     <p class="copytext">${s.custom && !s.active ? '추천 중지 · ' : ''}${esc(s.description)}</p>

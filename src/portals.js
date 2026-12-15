@@ -305,7 +305,11 @@ export function hubPage(base, catalogServices = [], signalData = null) {
     )
     .join('');
 
-  const activeServices = catalogServices.filter((s) => s.active !== false);
+  const topicRank = { docs: 0, security: 1, data: 2, hotel: 3, interior: 4, cats: 5 };
+  const activeServices = catalogServices
+    .filter((s) => s.active !== false)
+    .slice()
+    .sort((a, b) => (topicRank[a.topic] ?? 9) - (topicRank[b.topic] ?? 9));
   const toolsHtml = activeServices
     .map(
       (s) => `<article class="hubCard">
