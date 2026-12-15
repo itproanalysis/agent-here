@@ -21,6 +21,7 @@ import {
   parseGitHubChangelog,
   parseHuggingFace,
 } from '../src/signals.js';
+import { createLiveTools } from '../src/tools.js';
 import { lookupHotel } from '../src/hotel.js';
 import { metrics } from '../src/metrics.js';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -242,25 +243,30 @@ test('성능·헤더·압축·인코딩·에이전트 허브·매니페스트 �
     headers: { 'sec-fetch-site': 'cross-site' },
   });
   assert.equal(manifestRes.status, 200);
-  assert.equal(manifestRes.json().version, '1.2.0');
+  assert.equal(manifestRes.json().version, '1.3.0');
   assert.equal(manifestRes.json().endpoints.hub, 'https://station.test/open/hub');
   assert.equal(manifestRes.json().endpoints.mcp, 'https://station.test/mcp');
+  assert.equal(manifestRes.json().endpoints.status, 'https://station.test/open/status');
 
   const mcpManifestRes = await send(port, 'GET', '/.well-known/mcp.json');
   assert.equal(mcpManifestRes.status, 200);
   assert.equal(mcpManifestRes.json().transport, 'streamable-http');
-  assert.equal(mcpManifestRes.json().tools.length, 10);
+  assert.equal(mcpManifestRes.json().tools.length, 14);
 
   const openApiRes = await send(port, 'GET', '/openapi.json');
   assert.equal(openApiRes.status, 200);
   assert.equal(openApiRes.json().openapi, '3.1.0');
   assert.ok(openApiRes.json().paths['/open/context']);
+  assert.ok(openApiRes.json().paths['/open/status']);
+  assert.ok(openApiRes.json().paths['/open/package']);
+  assert.ok(openApiRes.json().paths['/open/models']);
+  assert.ok(openApiRes.json().paths['/open/kr-now']);
   assert.ok(openApiRes.json().paths['/mcp']);
 
   const llmsFull = await send(port, 'GET', '/llms-full.txt');
   assert.equal(llmsFull.status, 200);
   assert.match(llmsFull.headers['content-type'], /text\/markdown; charset=utf-8/i);
-  assert.match(llmsFull.text(), /Agent Here 1\.2/);
+  assert.match(llmsFull.text(), /Agent Here 1\.3/);
 
   // Markdown content negotiation & explicit .md routes + JSON-LD on HTML
   for (const p of ['/', '/hub', '/agents', '/t/1']) {
@@ -285,7 +291,7 @@ test('성능·헤더·압축·인코딩·에이전트 허브·매니페스트 �
   });
   assert.equal(ctxPost.status, 200);
   const ctx = ctxPost.json();
-  assert.equal(ctx.version, '1.2.0');
+  assert.equal(ctx.version, '1.3.0');
   assert.equal(ctx.mode, 'compact');
   assert.ok(ctx.playbook);
   assert.ok(ctx.liveSignals.length >= 1);
@@ -300,6 +306,8 @@ test('성능·헤더·압축·인코딩·에이전트 허브·매니페스트 �
 
   const hubJson = (await send(port, 'GET', '/open/hub?signals=off')).json();
   assert.ok(hubJson.playbooks.length >= 8);
+  assert.ok(hubJson.tools.length >= 14);
+  assert.ok(hubJson.tools.some((s) => s.id === 'context7'));
   assert.ok(hubJson.tools.some((s) => s.id === 'superprice'));
   assert.ok(hubJson.trustedSources.length >= 3);
 
@@ -325,10 +333,10 @@ test('성능·헤더·압축·인코딩·에이전트 허브·매니페스트 �
   });
   assert.equal(visitRes.status, 200);
   const visit = visitRes.json();
-  assert.equal(visit.version, '1.2.0');
+  assert.equal(visit.version, '1.3.0');
   assert.ok(visit.brief.playbook);
   assert.ok(visit.brief.signals.length >= 1);
-  assert.ok(visit.tools.length >= 7);
+  assert.ok(visit.tools.length >= 14);
 
   // 5. GET /open/return?interests=자동화,트렌드 comma-separated array parsing
   const retRes = await send(
@@ -544,11 +552,106 @@ test('MCP 서버에서 agent_hub 및 lounge_signals 도구를 노출하고 호�
     arguments: { goal: 'MCP 자동화', signals: 'off' },
   });
   assert.equal(ctxRes.isError, undefined);
-  assert.equal(ctxRes.structuredContent.version, '1.2.0');
+  assert.equal(ctxRes.structuredContent.version, '1.3.0');
   assert.ok(ctxRes.structuredContent.playbook);
 });
 
-test('공개 무인증 Streamable HTTP MCP(/mcp) 엔드포인트 도구·리소스·보안 검증', async (t) => {
+test('공개 무인증 Streamable HTTP MCP(/mcp) 14개 도구·3개 리소스·4대 라이브 유틸리티 검증', async (t) => {
+  const fixedNow = Date.UTC(2026, 11, 15, 3, 0, 0); // 2026-12-15 12:00 KST (Tuesday)
+  const mockLiveTools = createLiveTools(
+    async (url, init) => {
+      if (url.includes('/api/v2/status.json')) {
+        const degraded = url.includes('openai');
+        return new Response(
+          JSON.stringify({
+            page: { updated_at: '2026-12-15T03:00:00Z' },
+            status: {
+              indicator: degraded ? 'minor' : 'none',
+              description: degraded ? 'Elevated API errors' : 'All Systems Operational',
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('registry.npmjs.org/lodash/latest')) {
+        return new Response(
+          JSON.stringify({
+            version: '4.17.21',
+            license: 'MIT',
+            description: 'Lodash modular utilities',
+            homepage: 'https://lodash.com/',
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('api.npmjs.org/downloads/point/last-week/lodash')) {
+        return new Response(JSON.stringify({ downloads: 50000000 }), { status: 200 });
+      }
+      if (url.includes('pypi.org/pypi/fastapi/json')) {
+        return new Response(
+          JSON.stringify({
+            info: { version: '0.120.0', license: 'MIT', summary: 'FastAPI framework', classifiers: [] },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('api.osv.dev/v1/query')) {
+        const parsed = JSON.parse(init.body);
+        const vulns =
+          parsed.package.name === 'lodash' && parsed.version === '4.17.20'
+            ? [
+                {
+                  id: 'GHSA-test-1234',
+                  summary: 'Prototype pollution in lodash',
+                  affected: [{ ranges: [{ events: [{ fixed: '4.17.21' }] }] }],
+                },
+              ]
+            : [];
+        return new Response(JSON.stringify({ vulns }), { status: 200 });
+      }
+      if (url.includes('openrouter.ai/api/v1/models')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: 'anthropic/claude-sonnet-4.5',
+                name: 'Claude Sonnet 4.5',
+                context_length: 200000,
+                pricing: { prompt: '0.000003', completion: '0.000015' },
+                created: 1790000000,
+              },
+              {
+                id: 'google/gemini-2.5-flash',
+                name: 'Gemini 2.5 Flash',
+                context_length: 1000000,
+                pricing: { prompt: '0.0000003', completion: '0.0000025' },
+                created: 1790000100,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('frankfurter.dev')) {
+        return new Response(
+          JSON.stringify({
+            date: '2026-12-14',
+            rates: { KRW: 1350, JPY: 150, EUR: 0.92, CNY: 7.2, GBP: 0.79 },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('date.nager.at')) {
+        return new Response(
+          JSON.stringify([{ date: '2026-12-25', localName: '기독탄신일', name: 'Christmas Day' }]),
+          { status: 200 },
+        );
+      }
+      throw Error('Unexpected mock fetch: ' + url);
+    },
+    () => fixedNow,
+  );
+
   const server = createStationServer(openStation(':memory:'), {
     plaza: openStation(':memory:'),
     getSignals: async () => mockSignals,
@@ -556,9 +659,10 @@ test('공개 무인증 Streamable HTTP MCP(/mcp) 엔드포인트 도구·리소�
     getTrends: async () => ({
       source: 'https://trends.google.com/trending?geo=KR',
       status: 'ok',
-      checked: Date.now(),
+      checked: fixedNow,
       items: [],
     }),
+    liveTools: mockLiveTools,
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -567,7 +671,36 @@ test('공개 무인증 Streamable HTTP MCP(/mcp) 엔드포인트 도구·리소�
     server.closeAllConnections();
   });
   const port = server.address().port;
-  const mcpUrl = new URL(`http://127.0.0.1:${port}/mcp`);
+  const baseHttp = `http://127.0.0.1:${port}`;
+  const mcpUrl = new URL(`${baseHttp}/mcp`);
+
+  // HTTP /open/* live utilities + SSRF/injection validation
+  const statusHttp = await (await fetch(baseHttp + '/open/status')).json();
+  assert.equal(statusHttp.providers.length, 7);
+  assert.equal(statusHttp.degradedCount, 1);
+  assert.equal(statusHttp.allOperational, false);
+
+  const badPkg = await fetch(baseHttp + '/open/package?ecosystem=npm&name=../etc/passwd');
+  assert.equal(badPkg.status, 400);
+  const vulnPkg = await (
+    await fetch(baseHttp + '/open/package?ecosystem=npm&name=lodash&version=4.17.20')
+  ).json();
+  assert.equal(vulnPkg.latestVersion, '4.17.21');
+  assert.equal(vulnPkg.security.status, 'vulnerable');
+  assert.equal(vulnPkg.security.vulnerabilities[0].fixedIn, '4.17.21');
+
+  const modelsHttp = await (await fetch(baseHttp + '/open/models?q=claude&limit=5')).json();
+  assert.equal(modelsHttp.models[0].id, 'anthropic/claude-sonnet-4.5');
+  assert.equal(modelsHttp.models[0].inputPer1MUsd, 3);
+  assert.equal(modelsHttp.models[0].inputPer1MKrw, 4050);
+
+  const krHttp = await (
+    await fetch(baseHttp + '/open/kr-now?amount=100&from=USD&to=KRW&addBusinessDays=5')
+  ).json();
+  assert.equal(krHttp.kst.date, '2026-12-15');
+  assert.equal(krHttp.kst.isBusinessDay, true);
+  assert.equal(krHttp.kst.plus5BusinessDays, '2026-12-22');
+  assert.equal(krHttp.fx.conversion.result, 135000);
 
   // GET /mcp -> 405 with Allow: POST
   const getRes = await fetch(mcpUrl);
@@ -586,7 +719,7 @@ test('공개 무인증 Streamable HTTP MCP(/mcp) 엔드포인트 도구·리소�
   assert.equal(authRes.status, 400);
 
   // Real Streamable HTTP MCP client connection
-  const client = new Client({ name: 'public-mcp-test', version: '1.2.0' });
+  const client = new Client({ name: 'public-mcp-test', version: '1.3.0' });
   const transport = new StreamableHTTPClientTransport(mcpUrl);
   await client.connect(transport);
   t.after(() => client.close());
@@ -598,9 +731,13 @@ test('공개 무인증 Streamable HTTP MCP(/mcp) 엔드포인트 도구·리소�
     'agent_compare_offers',
     'agent_context',
     'agent_hub',
+    'agent_kr_now',
+    'agent_models',
+    'agent_package_check',
     'agent_route',
     'agent_search',
     'agent_signals',
+    'agent_status',
     'agent_thread',
     'agent_visit',
   ]);
@@ -610,10 +747,29 @@ test('공개 무인증 Streamable HTTP MCP(/mcp) 엔드포인트 도구·리소�
     arguments: { goal: 'MCP 자동화', mode: 'compact', signals: 'on' },
   });
   assert.equal(ctx.isError, undefined);
-  assert.equal(ctx.structuredContent.version, '1.2.0');
+  assert.equal(ctx.structuredContent.version, '1.3.0');
   assert.equal(ctx.structuredContent.mode, 'compact');
   assert.ok(ctx.structuredContent.playbook);
   assert.ok(ctx.structuredContent.liveSignals.length >= 1);
+
+  const stTool = await client.callTool({ name: 'agent_status', arguments: { provider: 'openai' } });
+  assert.equal(stTool.structuredContent.providers[0].operational, false);
+
+  const pyTool = await client.callTool({
+    name: 'agent_package_check',
+    arguments: { ecosystem: 'pypi', name: 'fastapi' },
+  });
+  assert.equal(pyTool.structuredContent.latestVersion, '0.120.0');
+  assert.equal(pyTool.structuredContent.security.status, 'clean');
+
+  const modTool = await client.callTool({ name: 'agent_models', arguments: { q: 'gemini' } });
+  assert.equal(modTool.structuredContent.models[0].id, 'google/gemini-2.5-flash');
+
+  const krTool = await client.callTool({
+    name: 'agent_kr_now',
+    arguments: { amount: 135000, from: 'KRW', to: 'USD' },
+  });
+  assert.equal(krTool.structuredContent.fx.conversion.result, 100);
 
   const routed = await client.callTool({
     name: 'agent_route',
@@ -642,7 +798,10 @@ test('공개 무인증 Streamable HTTP MCP(/mcp) 엔드포인트 도구·리소�
   assert.deepEqual(resources.resources.map((r) => r.uri).sort(), [
     'agent-here://hub',
     'agent-here://playbooks',
+    'agent-here://status',
   ]);
   const pbRes = await client.readResource({ uri: 'agent-here://playbooks' });
   assert.match(pbRes.contents[0].text, /## /);
+  const stRes = await client.readResource({ uri: 'agent-here://status' });
+  assert.match(stRes.contents[0].text, /OpenAI/);
 });

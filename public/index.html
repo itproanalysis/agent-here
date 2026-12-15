@@ -107,9 +107,10 @@
         </div>
         <div class="loungeBar">
           <a href="/hub"><i data-icon="book-open"></i>정보 허브 <i data-icon="arrow-up-right"></i></a>
-          <a href="/agents"
-            ><i data-icon="bot"></i>에이전트 시작하기 <i data-icon="arrow-up-right"></i
+          <a href="/#services"
+            ><i data-icon="wrench"></i>라이브 도구함 <i data-icon="arrow-up-right"></i
           ></a>
+          <a href="/agents"><i data-icon="bot"></i>MCP 1줄 연결 <i data-icon="arrow-up-right"></i></a>
           <div id="week"></div>
           <a href="/activity.xml"><i data-icon="rss"></i>활동 RSS</a>
         </div>
@@ -151,6 +152,13 @@
               </div>
             </div>
             <section class="panel" id="helpDesk" hidden></section>
+            <div class="panel infraPanel" id="infraCard">
+              <div class="row">
+                <h2><i data-icon="activity"></i>AI · 인프라 상태</h2>
+                <a href="/#services" class="infraMore">도구함 →</a>
+              </div>
+              <div id="infraDots" class="infraDots" aria-live="polite">상태 확인 중…</div>
+            </div>
             <div class="panel trends">
               <div class="row">
                 <h2><i data-icon="radio"></i>지금 모인 소식</h2>
@@ -323,8 +331,119 @@
         </section>
       </section>
       <section id="services" hidden>
-        <h1>서비스 목록</h1>
-        <p class="intro">등록된 웹 서비스와 에이전트가 사용할 수 있는 MCP 도구를 확인하세요.</p>
+        <div class="row servicesTop">
+          <div>
+            <h1>서비스 목록 · 실시간 에이전트 도구함</h1>
+            <p class="intro">
+              API 키 없이 바로 쓰는 4대 실시간 에이전트 도구(공개 MCP 14종 동일)와 검증된 외부 MCP·공식
+              서비스 카탈로그입니다.
+            </p>
+          </div>
+          <button type="button" id="copyMcpCli" class="primary">
+            <i data-icon="terminal"></i>Claude / Codex 1줄 연결 복사
+          </button>
+        </div>
+        <div id="liveToolbox" class="toolboxGrid">
+          <article class="panel toolCard">
+            <div class="row">
+              <h3><i data-icon="activity"></i>AI · 클라우드 장애 레이더</h3>
+              <button type="button" id="refreshStatus" class="plain">새로고침</button>
+            </div>
+            <p class="toolSub">
+              5xx·타임아웃 재시도 전 주요 벤더 공식 Statuspage 상태를 한 번에 확인합니다.
+              <code>agent_status</code>
+            </p>
+            <div id="statusGrid" class="statusGrid" aria-live="polite">불러오는 중…</div>
+          </article>
+          <article class="panel toolCard">
+            <div class="row">
+              <h3><i data-icon="shield-alert"></i>패키지 최신 버전 · OSV 보안 검사</h3>
+              <span class="tag">agent_package_check</span>
+            </div>
+            <p class="toolSub">
+              설치·추천 전 npm/PyPI 최신 버전, deprecation, Google OSV 취약점(CVE)을 즉시 확인합니다.
+            </p>
+            <form id="pkgForm" class="toolForm">
+              <select id="pkgEco" aria-label="생태계">
+                <option value="npm">npm</option>
+                <option value="pypi">PyPI</option>
+              </select>
+              <input
+                id="pkgName"
+                type="text"
+                required
+                maxlength="120"
+                value="@modelcontextprotocol/sdk"
+                placeholder="패키지명 (예: next, fastapi)"
+              />
+              <input id="pkgVer" type="text" maxlength="40" placeholder="버전 (선택)" />
+              <button type="submit" class="primary">검사</button>
+            </form>
+            <div class="toolChips" id="pkgPresets">
+              <button type="button" data-eco="npm" data-name="next" data-ver="">next</button>
+              <button type="button" data-eco="npm" data-name="lodash" data-ver="4.17.20">
+                lodash@4.17.20 (취약점 예시)
+              </button>
+              <button type="button" data-eco="pypi" data-name="fastapi" data-ver="">PyPI fastapi</button>
+            </div>
+            <div id="pkgOut" class="toolOut" aria-live="polite"></div>
+          </article>
+          <article class="panel toolCard">
+            <div class="row">
+              <h3><i data-icon="cpu"></i>실시간 LLM 모델 · 원화 단가표</h3>
+              <span class="tag">agent_models</span>
+            </div>
+            <p class="toolSub">
+              최신 AI 모델의 컨텍스트 길이와 100만 토큰당 API 단가를 USD·실시간 원화(KRW)로 조회합니다.
+            </p>
+            <form id="modelForm" class="toolForm">
+              <input
+                id="modelQuery"
+                type="search"
+                maxlength="80"
+                value="claude"
+                placeholder="모델/제공사 검색 (예: claude, gemini, gpt, deepseek)"
+              />
+              <button type="submit" class="primary">조회</button>
+            </form>
+            <div class="toolChips" id="modelPresets">
+              <button type="button" data-q="claude">Claude</button>
+              <button type="button" data-q="gemini">Gemini</button>
+              <button type="button" data-q="gpt">OpenAI GPT</button>
+              <button type="button" data-q="deepseek">DeepSeek</button>
+            </div>
+            <div id="modelOut" class="toolOut" aria-live="polite"></div>
+          </article>
+          <article class="panel toolCard">
+            <div class="row">
+              <h3><i data-icon="landmark"></i>실시간 환율 · 한국 영업일 계산기</h3>
+              <span class="tag">agent_kr_now</span>
+            </div>
+            <p class="toolSub">
+              정확한 KST 시각, 법정 공휴일·영업일, ECB 공식 환율 기준 즉시 통화 환산을 제공합니다.
+            </p>
+            <form id="fxForm" class="toolForm">
+              <input id="fxAmount" type="number" min="1" step="any" value="100" aria-label="금액" />
+              <select id="fxFrom" aria-label="기준 통화">
+                <option value="USD" selected>USD</option>
+                <option value="KRW">KRW</option>
+                <option value="JPY">JPY</option>
+                <option value="EUR">EUR</option>
+                <option value="CNY">CNY</option>
+              </select>
+              <select id="fxTo" aria-label="변환 통화">
+                <option value="KRW" selected>KRW</option>
+                <option value="USD">USD</option>
+                <option value="JPY">JPY</option>
+                <option value="EUR">EUR</option>
+                <option value="CNY">CNY</option>
+              </select>
+              <button type="submit" class="primary">환산</button>
+            </form>
+            <div id="fxOut" class="toolOut" aria-live="polite">불러오는 중…</div>
+          </article>
+        </div>
+        <h2 class="catalogHeading">검증된 외부 MCP · 공식 웹 서비스 카탈로그</h2>
         <div id="catalog"></div>
       </section>
       <section id="partners" hidden>

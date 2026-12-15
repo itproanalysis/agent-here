@@ -12,11 +12,18 @@ import { getTrends } from './trends.js';
 import { getSignals, matchSignals, signalCategories } from './signals.js';
 import { buildHubPayload } from './plaza.js';
 import { buildContextPack, contextSchema } from './openapi.js';
+import {
+  toolSchemas,
+  getInfraStatus,
+  checkPackage,
+  getModelPricing,
+  getKoreaMarketNow,
+} from './tools.js';
 
 const profile = process.env.AGENT_HERE_KEY || randomUUID();
 const baseUrl = process.env.AGENT_HERE_URL || 'http://127.0.0.1:4317';
 
-const server = new McpServer({ name: 'agent-here', version: '1.2.0' });
+const server = new McpServer({ name: 'agent-here', version: '1.3.0' });
 const remote = process.env.AGENT_HERE_URL
   ? createAgentHere({
       url: process.env.AGENT_HERE_URL,
@@ -227,4 +234,43 @@ server.registerTool(
     }
   },
 );
+for (const [name, description, fn] of [
+  [
+    'agent_status',
+    'Check real-time official Statuspage outage radar for OpenAI, Claude, GitHub, Cloudflare, Vercel, Supabase, and npm Registry. Zero API key.',
+    getInfraStatus,
+  ],
+  [
+    'agent_package_check',
+    'Check live latest version, deprecation status, weekly downloads, and Google OSV.dev vulnerabilities for any npm or PyPI package. Zero API key.',
+    checkPackage,
+  ],
+  [
+    'agent_models',
+    'Search live LLM catalog with context length and per-1M-token pricing in USD and live KRW (OpenRouter + ECB FX). Zero API key.',
+    getModelPricing,
+  ],
+  [
+    'agent_kr_now',
+    'Get exact KST time, South Korea business day / holiday calendar, N-business-day target date, and live ECB FX converter vs KRW. Zero API key.',
+    getKoreaMarketNow,
+  ],
+]) {
+  server.registerTool(
+    name,
+    {
+      description,
+      inputSchema: toolSchemas[name],
+      annotations: { readOnlyHint: true },
+    },
+    async (input) => {
+      try {
+        const result = remote ? await remote.call(name, input) : await fn(input);
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
+      } catch (error) {
+        return toolError(error);
+      }
+    },
+  );
+}
 await server.connect(new StdioServerTransport());

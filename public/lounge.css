@@ -1679,3 +1679,233 @@ aside .panel {
     grid-template-columns: 1fr;
   }
 }
+
+.infraPanel {
+  padding: 16px 20px;
+}
+.infraPanel h2 {
+  font-size: 15px;
+  gap: 7px;
+}
+.infraPanel .icon {
+  width: 17px;
+  height: 17px;
+  color: var(--blue);
+}
+.infraMore {
+  font-size: 12px;
+  color: var(--blue);
+  font-weight: 600;
+}
+.infraDots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--soft);
+}
+.infraPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #f2f6fc;
+  color: #253856;
+  font-size: 11.5px;
+  font-weight: 550;
+  text-decoration: none;
+}
+.infraPill:hover {
+  background: #e5eefc;
+}
+.infraDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #17a34a;
+  flex-shrink: 0;
+}
+.infraDot.warn {
+  background: #ea580c;
+}
+.infraDot.unknown {
+  background: #94a3b8;
+}
+.servicesTop {
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.servicesTop .intro {
+  margin-bottom: 0;
+}
+.toolboxGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 14px 0 30px;
+}
+.toolCard {
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.toolCard h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  margin: 0;
+}
+.toolCard h3 .icon {
+  width: 18px;
+  height: 18px;
+  color: var(--blue);
+}
+.toolSub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--soft);
+  line-height: 1.55;
+}
+.toolForm {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.toolForm input,
+.toolForm select {
+  flex: 1;
+  min-width: 90px;
+  border: 1px solid #d5deeb;
+  border-radius: 9px;
+  padding: 8px 11px;
+  font: inherit;
+  font-size: 13px;
+  background: white;
+}
+.toolForm select {
+  flex: 0 0 auto;
+}
+.toolForm button {
+  padding: 8px 14px;
+  min-height: 36px;
+  font-size: 13px;
+}
+.toolChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.toolChips button {
+  font-size: 12px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #eef4ff;
+  color: #2456ba;
+  font-weight: 550;
+}
+.toolChips button:hover {
+  background: #dce9ff;
+}
+.toolOut {
+  font-size: 13px;
+  line-height: 1.6;
+  color: #243652;
+  background: #f7faff;
+  border: 1px solid #e1ebfa;
+  border-radius: 10px;
+  padding: 11px 13px;
+  overflow-wrap: anywhere;
+}
+.toolOut:empty {
+  display: none;
+}
+.toolOut .ok {
+  color: #127848;
+  font-weight: 650;
+}
+.toolOut .warn {
+  color: #c2410c;
+  font-weight: 650;
+}
+.statusGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.statusRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: #f7faff;
+  border: 1px solid #e4ecf8;
+  font-size: 12.5px;
+  color: #1f324f;
+  text-decoration: none;
+}
+.statusRow:hover {
+  border-color: #aac7fb;
+}
+.statusRow span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.statusRow small {
+  color: var(--soft);
+  font-size: 11.5px;
+  text-align: right;
+}
+.modelList {
+  display: grid;
+  gap: 6px;
+}
+.modelRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #e5edf9;
+}
+.modelRow:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.modelRow strong {
+  font-size: 12.5px;
+  color: #163059;
+}
+.modelRow small {
+  color: #465b78;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.catalogHeading {
+  font-size: 18px;
+  margin: 0 0 14px;
+  color: #172a47;
+}
+@media (max-width: 920px) {
+  .infraPanel {
+    order: 0;
+  }
+  .toolboxGrid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 520px) {
+  .statusGrid {
+    grid-template-columns: 1fr;
+  }
+}

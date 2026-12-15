@@ -27,6 +27,13 @@ for (const [request, id] of [
   ['치즈 고양이 사진', 'nyangi'],
   ['공공 데이터 API', 'data-go-kr'],
   ['지역별 인구 통계', 'kosis'],
+  ['한국은행 기준금리 통계', 'ecos'],
+  ['전자공시 사업보고서 조회', 'dart'],
+  ['전자상거래법 국가법령 원문', 'law-go-kr'],
+  ['Context7 라이브러리 문서 검색', 'context7'],
+  ['Cloudflare Workers 공식 문서', 'cloudflare-docs'],
+  ['AWS 리전 가용성 공식 문서', 'aws-docs'],
+  ['오픈소스 패키지 CVE 취약점 점검', 'osv'],
 ]) {
   test('추천 ' + id, (t) => {
     const result = local(t).run('resolve', { request });
@@ -127,6 +134,10 @@ test('실제 stdio MCP 클라이언트로 추천과 제안 비교 도구 호출'
   assert.deepEqual((await client.listTools()).tools.map((x) => x.name).sort(), [
     'agent_context',
     'agent_hub',
+    'agent_kr_now',
+    'agent_models',
+    'agent_package_check',
+    'agent_status',
     'compare_offers',
     'conversion',
     'execution',

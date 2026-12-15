@@ -911,11 +911,43 @@ export function initLounge({ icon, showError, publicRoom = false }) {
       }
     }
   }
+  let infraChecked = 0;
+  async function loadInfraDots() {
+    if (!$('infraDots') || Date.now() - infraChecked < 120000) return;
+    infraChecked = Date.now();
+    try {
+      const res = await fetch('/open/status');
+      if (!res.ok) throw Error();
+      const data = await res.json();
+      const labels = {
+        openai: 'OpenAI',
+        claude: 'Claude',
+        github: 'GitHub',
+        cloudflare: 'CF',
+        vercel: 'Vercel',
+        supabase: 'Supabase',
+        npm: 'npm',
+      };
+      $('infraDots').innerHTML = (data.providers || [])
+        .map((p) => {
+          const cls = p.operational === true ? '' : p.operational === false ? ' warn' : ' unknown';
+          return `<a class="infraPill" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" title="${esc(p.name + ': ' + p.description)}"><span class="infraDot${cls}"></span>${esc(labels[p.id] || p.name)}</a>`;
+        })
+        .join('');
+    } catch {
+      if ($('infraDots')) $('infraDots').textContent = '상태 정보를 불러오지 못했어요.';
+      infraChecked = 0;
+    }
+  }
   setInterval(() => {
-    if (!document.hidden && !$('lounge').hidden) trends();
+    if (!document.hidden && !$('lounge').hidden) {
+      trends();
+      loadInfraDots();
+    }
   }, 600000);
   return () => {
     trends();
+    loadInfraDots();
     load().catch(showError);
   };
 }

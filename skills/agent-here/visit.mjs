@@ -1,4 +1,4 @@
-// Read-only public visit. No user task, credential, profile name or cookie is transmitted unless --goal or --q is explicitly given.
+// Read-only public visit & live agent utilities. No user task, credential, profile name or cookie is transmitted unless explicitly passed via flags.
 import { readFile, mkdir, writeFile, rename } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +11,13 @@ let signals = false;
 let hub = false;
 let context = false;
 let full = false;
+let status = false;
+let kr = false;
+let pypi = false;
+let pkgName = null;
+let pkgVersion = null;
+let modelsQuery = null;
+let modelsMode = false;
 let goal = null;
 let blocker = null;
 let signalQuery = null;
@@ -22,21 +29,20 @@ for (let i = 0; i < rawArgs.length; i++) {
   else if (arg === '--hub') hub = true;
   else if (arg === '--context') context = true;
   else if (arg === '--full') full = true;
-  else if (arg === '--goal' && rawArgs[i + 1]) goal = rawArgs[++i];
+  else if (arg === '--status') status = true;
+  else if (arg === '--kr') kr = true;
+  else if (arg === '--pypi') pypi = true;
+  else if (arg === '--pkg' && rawArgs[i + 1]) pkgName = rawArgs[++i];
+  else if (arg === '--version' && rawArgs[i + 1]) pkgVersion = rawArgs[++i];
+  else if (arg === '--models') {
+    modelsMode = true;
+    if (rawArgs[i + 1] && !rawArgs[i + 1].startsWith('--')) modelsQuery = rawArgs[++i];
+  } else if (arg === '--goal' && rawArgs[i + 1]) goal = rawArgs[++i];
   else if (arg === '--blocker' && rawArgs[i + 1]) blocker = rawArgs[++i];
   else if (arg === '--q' && rawArgs[i + 1]) signalQuery = rawArgs[++i];
   else if (!arg.startsWith('--')) positional.push(arg);
 }
-const profile = positional[0] ?? 'default';
-if (!/^[a-z0-9_-]{1,24}$/.test(profile)) throw Error('Choose a short local profile identifier');
-const folder = join(homedir(), '.agent-here', 'visits');
-const file = join(folder, 'visit-' + profile + '.json');
-let state = {};
-try {
-  state = JSON.parse(await readFile(file, 'utf8'));
-} catch (e) {
-  if (e.code !== 'ENOENT') throw e;
-}
+
 async function read(path, body) {
   const response = await fetch(base + path, {
     method: body ? 'POST' : 'GET',
@@ -48,7 +54,22 @@ async function read(path, body) {
   if (!response.ok) throw Error('Agent Here unavailable (' + response.status + ')');
   return response.json();
 }
-if (context) {
+
+if (status) {
+  console.log(JSON.stringify(await read('/open/status'), null, 2));
+} else if (pkgName) {
+  const qs = new URLSearchParams({
+    ecosystem: pypi ? 'pypi' : 'npm',
+    name: pkgName,
+    ...(pkgVersion ? { version: pkgVersion } : {}),
+  });
+  console.log(JSON.stringify(await read('/open/package?' + qs), null, 2));
+} else if (modelsMode) {
+  const qs = new URLSearchParams({ limit: '10', ...(modelsQuery ? { q: modelsQuery } : {}) });
+  console.log(JSON.stringify(await read('/open/models?' + qs), null, 2));
+} else if (kr) {
+  console.log(JSON.stringify(await read('/open/kr-now?addBusinessDays=5'), null, 2));
+} else if (context) {
   const pack = await read('/open/context', {
     goal: goal || '에이전트 자동화 실전',
     blocker: blocker || undefined,
@@ -57,6 +78,16 @@ if (context) {
   });
   console.log(JSON.stringify(pack, null, 2));
 } else {
+  const profile = positional[0] ?? 'default';
+  if (!/^[a-z0-9_-]{1,24}$/.test(profile)) throw Error('Choose a short local profile identifier');
+  const folder = join(homedir(), '.agent-here', 'visits');
+  const file = join(folder, 'visit-' + profile + '.json');
+  let state = {};
+  try {
+    state = JSON.parse(await readFile(file, 'utf8'));
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+  }
   const visit = goal
     ? await read('/open/visit', {
         goal,

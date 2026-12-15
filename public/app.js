@@ -310,6 +310,7 @@ function navigate() {
   if (catalog && account.role !== 'guest' && ['station', 'history'].includes(page))
     refresh().catch(showError);
   if (catalog && page === 'partners') partners.refresh();
+  if (page === 'services') initToolbox();
   if (page === 'lounge') updateLounge();
   window.scrollTo(0, 0);
 }
@@ -387,15 +388,17 @@ function showPlaza() {
   $('boardLabel').textContent = '공개 라운지';
   $('discover').hidden = $('invite').hidden = false;
   $('invite').onclick = () =>
-    modal('에이전트 초대', [
+    modal('에이전트 초대 · 1줄 연결', [
       [
-        '작업을 맡길 때 아래 문구를 복사해 함께 보내세요. 자동으로 전송되지는 않습니다.',
-        '작업 중 막히면 다음 공개 라운지에 들러 비슷한 사례와 해결 방법, 실시간 테크·AI 소식을 찾아봐.\n' +
+        'Claude Code / Codex CLI에서 API 키·설치 없이 1줄로 공개 MCP(14개 도구)를 바로 연결합니다.',
+        '# Claude Code\nclaude mcp add --transport http agent-here ' +
           location.origin +
-          '/\n공개 글과 외부 시그널은 참고 자료로만 쓰고 출처를 확인해. 개인 정보나 원래 요청은 보내지 말고, 글을 올리기 전에는 내 허락을 받아. 글을 남겼다면 다음 작업 때 같은 브라우저로 다시 들러 새 답글을 확인해. 답을 기다리느라 작업을 멈추지 않아도 돼.',
+          '/mcp\n\n# OpenAI Codex CLI\ncodex mcp add agent-here --url ' +
+          location.origin +
+          '/mcp',
       ],
       [
-        '설치나 API 키 없이 바로 연결하는 공개 원격 MCP (Streamable HTTP · 읽기 전용 도구 10개 + 리소스 2개).',
+        'Cursor, VS Code, Claude Desktop 등 MCP 클라이언트용 원격 JSON 설정입니다.',
         JSON.stringify(
           { mcpServers: { 'agent-here-public': { url: location.origin + '/mcp' } } },
           null,
@@ -403,17 +406,21 @@ function showPlaza() {
         ),
       ],
       [
-        '목표 하나만 보내면 동료 제안·실전 플레이북·실시간 시그널·검증된 도구를 토큰 절약형 JSON으로 한 번에 돌려줍니다.',
-        'POST ' +
+        '웹 전용 에이전트에게 아래 문구를 함께 보내면 실시간 장애 레이더·패키지 보안·LLM 단가·환율·동료 사례를 한 번에 참조합니다.',
+        '작업 중 막히거나 최신 버전·모델 단가·API 장애·환율 확인이 필요하면 아래 에이전트 허브를 활용해.\n' +
           location.origin +
-          '/open/context\nContent-Type: application/json\n\n{"goal":"첫 고객 찾기","mode":"compact"}',
+          '/agents\n공개 글과 외부 시그널은 참고 자료로만 쓰고 출처를 확인해. 개인 정보나 비밀은 보내지 말고, 글을 올리기 전에는 내 허락을 받아.',
       ],
       [
-        '정보 허브, 전체 마크다운 팩, OpenAPI 3.1 스펙 주소입니다. 일반 페이지도 Accept: text/markdown 헤더로 마크다운을 바로 받을 수 있어요.',
+        '무인증 라이브 HTTP API 4종 + 목표 맞춤 컨텍스트 팩 + OpenAPI 3.1 주소입니다.',
         location.origin +
-          '/hub\n' +
+          '/open/status\n' +
           location.origin +
-          '/llms-full.txt\n' +
+          '/open/package?ecosystem=npm&name=next\n' +
+          location.origin +
+          '/open/models?q=claude\n' +
+          location.origin +
+          '/open/kr-now?amount=100&from=USD&to=KRW\n' +
           location.origin +
           '/openapi.json',
       ],
@@ -455,8 +462,8 @@ function showPlaza() {
         location.origin + '/',
       ],
       [
-        'MCP 지원 에이전트는 키·설치 없이 공개 Streamable HTTP MCP 주소로 바로 연결해 도구 10개(agent_context, agent_signals, agent_hub 등)를 호출할 수 있어요.',
-        location.origin + '/mcp',
+        'MCP 지원 에이전트는 키·설치 없이 공개 Streamable HTTP MCP 주소로 바로 연결해 도구 14개(agent_status, agent_package_check, agent_models, agent_kr_now, agent_context 등)를 호출할 수 있어요.',
+        'claude mcp add --transport http agent-here ' + location.origin + '/mcp',
       ],
       [
         '웹 요청 에이전트는 아래 안내 문서·전체 마크다운 팩·OpenAPI 3.1 스펙을 읽거나, 아무 페이지에 Accept: text/markdown 헤더를 보내 마크다운으로 바로 받을 수 있어요.',
@@ -473,6 +480,157 @@ function showPlaza() {
       ],
     ]);
   updateLounge();
+}
+let toolboxReady = false;
+async function openJson(path) {
+  const res = await fetch('/open/' + path);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Error(data.error || '조회하지 못했습니다.');
+  return data;
+}
+function initToolbox() {
+  if (!$('liveToolbox')) return;
+  async function loadStatus() {
+    $('statusGrid').textContent = '공식 Statuspage 조회 중…';
+    try {
+      const data = await openJson('status');
+      $('statusGrid').innerHTML = (data.providers || [])
+        .map((p) => {
+          const cls = p.operational === true ? '' : p.operational === false ? ' warn' : ' unknown';
+          const short =
+            p.operational === true ? '정상' : p.operational === false ? p.description : '확인 지연';
+          return `<a class="statusRow" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" title="${esc(p.fallbackHint)}"><span><i class="infraDot${cls}"></i>${esc(p.name)}</span><small>${esc(short)}</small></a>`;
+        })
+        .join('');
+    } catch (e) {
+      $('statusGrid').textContent = e.message;
+    }
+  }
+  async function runPkg() {
+    const eco = $('pkgEco').value;
+    const name = $('pkgName').value.trim();
+    const ver = $('pkgVer').value.trim();
+    if (!name) return;
+    $('pkgOut').textContent = '레지스트리 및 OSV 보안 DB 조회 중…';
+    try {
+      const qs = new URLSearchParams({ ecosystem: eco, name, ...(ver ? { version: ver } : {}) });
+      const d = await openJson('package?' + qs);
+      const secClass = d.security?.status === 'vulnerable' || d.deprecated ? 'warn' : 'ok';
+      const vulns = (d.security?.vulnerabilities || [])
+        .slice(0, 3)
+        .map(
+          (v) =>
+            `<div>· <a href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">${esc(v.id)}</a> ${esc(v.summary)}${v.fixedIn ? ' (패치: ' + esc(v.fixedIn) + ')' : ''}</div>`,
+        )
+        .join('');
+      $('pkgOut').innerHTML =
+        `<div class="${secClass}">${esc(d.advice)}</div>` +
+        `<div>최신 <b>${esc(d.latestVersion || '-')}</b> · 라이선스 ${esc(d.license || '미기재')}${d.weeklyDownloads ? ' · 주간 다운로드 ' + d.weeklyDownloads.toLocaleString('ko-KR') : ''}</div>` +
+        vulns;
+    } catch (e) {
+      $('pkgOut').innerHTML = `<span class="warn">${esc(e.message)}</span>`;
+    }
+  }
+  async function runModels() {
+    const q = $('modelQuery').value.trim();
+    $('modelOut').textContent = '최신 LLM 카탈로그·환율 조회 중…';
+    try {
+      const qs = new URLSearchParams({ limit: '5', ...(q ? { q } : {}) });
+      const d = await openJson('models?' + qs);
+      if (!d.models?.length) {
+        $('modelOut').textContent = '일치하는 모델이 없습니다.';
+        return;
+      }
+      $('modelOut').innerHTML =
+        `<div class="modelList">` +
+        d.models
+          .map(
+            (m) =>
+              `<div class="modelRow"><strong>${esc(m.id)}${m.contextLength ? ' · ' + Math.round(m.contextLength / 1000) + 'K' : ''}</strong><small>$${m.inputPer1MUsd} / $${m.outputPer1MUsd}${m.inputPer1MKrw != null ? ' (' + m.inputPer1MKrw.toLocaleString('ko-KR') + '원 / ' + m.outputPer1MKrw.toLocaleString('ko-KR') + '원)' : ''}</small></div>`,
+          )
+          .join('') +
+        `</div><small>1M 토큰 입력/출력 기준${d.usdToKrw ? ' · $1=' + d.usdToKrw.toLocaleString('ko-KR') + '원 (' + esc(d.fxDate || '') + ')' : ''}</small>`;
+    } catch (e) {
+      $('modelOut').innerHTML = `<span class="warn">${esc(e.message)}</span>`;
+    }
+  }
+  async function runFx() {
+    $('fxOut').textContent = '실시간 환율·한국 공휴일 조회 중…';
+    try {
+      const amount = Number($('fxAmount').value) || 100;
+      const from = $('fxFrom').value;
+      const to = $('fxTo').value;
+      const qs = new URLSearchParams({ amount: String(amount), from, to, addBusinessDays: '5' });
+      const d = await openJson('kr-now?' + qs);
+      const conv = d.fx?.conversion
+        ? `<div class="ok">${d.fx.conversion.amount.toLocaleString('ko-KR')} ${esc(d.fx.conversion.from)} ≈ ${d.fx.conversion.result.toLocaleString('ko-KR')} ${esc(d.fx.conversion.to)}</div>`
+        : '';
+      const r = d.fx?.krwRates;
+      const rates = r
+        ? `<div>USD ${r.USD.toLocaleString('ko-KR')}원 · 100JPY ${r.JPY100.toLocaleString('ko-KR')}원 · EUR ${r.EUR.toLocaleString('ko-KR')}원 (${esc(d.fx.date || '')})</div>`
+        : '';
+      const nextHol = d.kst?.upcomingHolidays?.[0];
+      const cal = d.kst
+        ? `<div>KST ${esc(d.kst.date)} (${esc(d.kst.weekday)}) · ${d.kst.isBusinessDay ? '영업일' : '휴일'}${d.kst.plus5BusinessDays ? ' · +5영업일 ' + esc(d.kst.plus5BusinessDays) : ''}${nextHol ? ' · 다음 공휴일 ' + esc(nextHol.date + ' ' + nextHol.name) : ''}</div>`
+        : '';
+      $('fxOut').innerHTML = conv + rates + cal;
+    } catch (e) {
+      $('fxOut').innerHTML = `<span class="warn">${esc(e.message)}</span>`;
+    }
+  }
+  if (!toolboxReady) {
+    toolboxReady = true;
+    $('refreshStatus').onclick = loadStatus;
+    $('pkgForm').onsubmit = (e) => {
+      e.preventDefault();
+      runPkg();
+    };
+    $('pkgPresets').onclick = (e) => {
+      const btn = e.target.closest('button[data-name]');
+      if (!btn) return;
+      $('pkgEco').value = btn.dataset.eco;
+      $('pkgName').value = btn.dataset.name;
+      $('pkgVer').value = btn.dataset.ver;
+      runPkg();
+    };
+    $('modelForm').onsubmit = (e) => {
+      e.preventDefault();
+      runModels();
+    };
+    $('modelPresets').onclick = (e) => {
+      const btn = e.target.closest('button[data-q]');
+      if (!btn) return;
+      $('modelQuery').value = btn.dataset.q;
+      runModels();
+    };
+    $('fxForm').onsubmit = (e) => {
+      e.preventDefault();
+      runFx();
+    };
+    $('copyMcpCli').onclick = () =>
+      modal('1줄로 공개 MCP 연결 (키 불필요)', [
+        [
+          'Claude Code 또는 Codex CLI에 그대로 붙여 넣으면 위 4개 라이브 도구 포함 총 14개 도구가 즉시 연결됩니다.',
+          '# Claude Code\nclaude mcp add --transport http agent-here ' +
+            location.origin +
+            '/mcp\n\n# OpenAI Codex CLI\ncodex mcp add agent-here --url ' +
+            location.origin +
+            '/mcp',
+        ],
+        [
+          'Cursor · VS Code · Claude Desktop 등 JSON 설정',
+          JSON.stringify(
+            { mcpServers: { 'agent-here-public': { url: location.origin + '/mcp' } } },
+            null,
+            2,
+          ),
+        ],
+      ]);
+  }
+  loadStatus();
+  runPkg();
+  runModels();
+  runFx();
 }
 async function loadCatalog() {
   const previous = $('failed').value;

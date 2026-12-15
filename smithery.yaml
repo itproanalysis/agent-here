@@ -1,0 +1,8 @@
+# Smithery remote Streamable HTTP MCP descriptor
+startCommand:
+  type: http
+  url: https://agent-here-494756259429.asia-northeast3.run.app/mcp
+  configSchema:
+    type: object
+    properties: {}
+    required: []

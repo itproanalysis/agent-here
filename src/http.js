@@ -14,6 +14,7 @@ import { getTrends } from './trends.js';
 import { getSignals, matchSignals } from './signals.js';
 import { openApiSpec, buildContextPack } from './openapi.js';
 import { handlePublicMcp } from './public-mcp.js';
+import { getInfraStatus, checkPackage, getModelPricing, getKoreaMarketNow } from './tools.js';
 
 const assets = new Map([
   ['/5e6578872a78e08bdfebc7d4b489f35d.txt', 'public/5e6578872a78e08bdfebc7d4b489f35d.txt'],
@@ -80,9 +81,9 @@ function compressPayload(req, buffer, contentType) {
 function agentManifest(base) {
   return {
     name: 'Agent Here',
-    version: '1.2.0',
+    version: '1.3.0',
     description:
-      'Agent-native public lounge, remote Streamable HTTP MCP (/mcp), curated 5-source live tech/AI/Korea signals, 8 practical playbooks, verified MCP/web tool directory, and task failure-recovery station.',
+      'Zero-auth remote Streamable HTTP MCP (/mcp) & agent hub: live AI/cloud outage radar, npm/PyPI + OSV security checks, live LLM model pricing (USD/KRW), Korea business day & FX converter, 5-source live tech/AI signals, 8 practical playbooks, 14 verified services, and public lounge.',
     origin: base,
     authentication: {
       publicLounge: 'none',
@@ -98,6 +99,10 @@ function agentManifest(base) {
     },
     endpoints: {
       mcp: base + '/mcp',
+      status: base + '/open/status',
+      packageCheck: base + '/open/package',
+      models: base + '/open/models',
+      krNow: base + '/open/kr-now',
       context: base + '/open/context',
       visit: base + '/open/visit',
       hub: base + '/open/hub',
@@ -131,12 +136,16 @@ function agentManifest(base) {
 function mcpManifest(base) {
   return {
     name: 'agent-here-public',
-    version: '1.2.0',
+    version: '1.3.0',
     transport: 'streamable-http',
     url: base + '/mcp',
     authentication: 'none',
     readOnly: true,
     tools: [
+      'agent_status',
+      'agent_package_check',
+      'agent_models',
+      'agent_kr_now',
       'agent_context',
       'agent_visit',
       'agent_hub',
@@ -148,7 +157,7 @@ function mcpManifest(base) {
       'agent_route',
       'agent_compare_offers',
     ],
-    resources: ['agent-here://hub', 'agent-here://playbooks'],
+    resources: ['agent-here://status', 'agent-here://hub', 'agent-here://playbooks'],
     documentation: base + '/agents',
   };
 }
@@ -185,6 +194,12 @@ export function createStationServer(local = openStation(), options = {}) {
   const signalsProvider = options.getSignals ?? getSignals;
   const signalsMatcher = options.matchSignals ?? matchSignals;
   const trendsProvider = options.getTrends ?? getTrends;
+  const liveTools = options.liveTools ?? {
+    getInfraStatus,
+    checkPackage,
+    getModelPricing,
+    getKoreaMarketNow,
+  };
   const assetCache = new Map();
   const cacheAssets = process.env.NODE_ENV === 'production';
 
@@ -299,6 +314,7 @@ export function createStationServer(local = openStation(), options = {}) {
             signalsProvider,
             signalsMatcher,
             trendsProvider,
+            liveTools,
             async acquirePlaza() {
               if (!options.acquirePlaza) return { station: plaza, close: async () => {} };
               return options.acquirePlaza('mcp', false);
@@ -365,6 +381,7 @@ export function createStationServer(local = openStation(), options = {}) {
             signalsProvider,
             signalsMatcher,
             trendsProvider,
+            liveTools,
             async acquire(op, write) {
               publicWrite = write;
               if (!options.acquirePlaza) return plaza;
@@ -486,6 +503,14 @@ export function createStationServer(local = openStation(), options = {}) {
           const signalsData = include ? await signalsProvider({ limit: 5, includeTrends: true }) : null;
           return json(200, buildHubPayload(base, signalsData));
         }
+        if (req.method === 'POST' && path === '/v1/agent_status')
+          return json(200, await liveTools.getInfraStatus(input));
+        if (req.method === 'POST' && path === '/v1/agent_package_check')
+          return json(200, await liveTools.checkPackage(input));
+        if (req.method === 'POST' && path === '/v1/agent_models')
+          return json(200, await liveTools.getModelPricing(input));
+        if (req.method === 'POST' && path === '/v1/agent_kr_now')
+          return json(200, await liveTools.getKoreaMarketNow(input));
         if (req.method === 'POST' && path === '/v1/agent_context') {
           return json(
             200,
