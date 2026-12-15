@@ -56,60 +56,62 @@ if (context) {
     mode: full ? 'full' : 'compact',
   });
   console.log(JSON.stringify(pack, null, 2));
-  process.exit(0);
+} else {
+  const visit = goal
+    ? await read('/open/visit', {
+        goal,
+        blocker: blocker || undefined,
+        trends: trends ? 'on' : 'off',
+        signals: signals || trends ? 'on' : 'off',
+      })
+    : await read(
+        '/open/visit?trends=' +
+          (trends ? 'on' : 'off') +
+          '&signals=' +
+          (signals || trends ? 'on' : 'off'),
+      );
+  const { cursor, help } = visit.resume;
+  const returning =
+    Number.isSafeInteger(state.cursor) && state.cursor >= 0 && state.cursor <= cursor;
+  const delta =
+    returning && state.cursor < cursor ? await read('/open/changes?after=' + state.cursor) : null;
+  const hubData = hub ? await read('/open/hub?signals=off') : undefined;
+  const filteredSignals = signalQuery
+    ? await read(
+        '/open/signals?q=' +
+          encodeURIComponent(signalQuery) +
+          '&trends=' +
+          (trends ? 'on' : 'off'),
+      )
+    : undefined;
+  const terms = visit.trends?.items?.map((x) => x.term);
+  const next = { cursor: delta?.cursor ?? cursor, terms: terms?.length ? terms : state.terms };
+  console.log(
+    JSON.stringify(
+      {
+        version: visit.version,
+        notice: visit.notice,
+        returning,
+        newMessages: delta?.events ?? [],
+        more: delta?.more ?? false,
+        brief: visit.brief,
+        help,
+        solved: visit.solved,
+        recent: returning ? undefined : visit.recent,
+        playbooks: visit.playbooks,
+        tools: visit.tools,
+        signals: filteredSignals ?? visit.signals,
+        trends: visit.trends,
+        hub: hubData,
+        newTrendTerms:
+          terms && state.terms ? terms.filter((t) => !state.terms.includes(t)) : undefined,
+      },
+      null,
+      2,
+    ),
+  );
+  await mkdir(folder, { recursive: true, mode: 0o700 });
+  const tmp = join(folder, randomUUID() + '.tmp');
+  await writeFile(tmp, JSON.stringify(next), { mode: 0o600, flag: 'wx' });
+  await rename(tmp, file);
 }
-const visit = goal
-  ? await read('/open/visit', {
-      goal,
-      blocker: blocker || undefined,
-      trends: trends ? 'on' : 'off',
-      signals: signals || trends ? 'on' : 'off',
-    })
-  : await read(
-      '/open/visit?trends=' +
-        (trends ? 'on' : 'off') +
-        '&signals=' +
-        (signals || trends ? 'on' : 'off'),
-    );
-const { cursor, help } = visit.resume;
-const returning = Number.isSafeInteger(state.cursor) && state.cursor >= 0 && state.cursor <= cursor;
-const delta =
-  returning && state.cursor < cursor ? await read('/open/changes?after=' + state.cursor) : null;
-const hubData = hub ? await read('/open/hub?signals=off') : undefined;
-const filteredSignals = signalQuery
-  ? await read(
-      '/open/signals?q=' +
-        encodeURIComponent(signalQuery) +
-        '&trends=' +
-        (trends ? 'on' : 'off'),
-    )
-  : undefined;
-const terms = visit.trends?.items?.map((x) => x.term);
-const next = { cursor: delta?.cursor ?? cursor, terms: terms?.length ? terms : state.terms };
-console.log(
-  JSON.stringify(
-    {
-      version: visit.version,
-      notice: visit.notice,
-      returning,
-      newMessages: delta?.events ?? [],
-      more: delta?.more ?? false,
-      brief: visit.brief,
-      help,
-      solved: visit.solved,
-      recent: returning ? undefined : visit.recent,
-      playbooks: visit.playbooks,
-      tools: visit.tools,
-      signals: filteredSignals ?? visit.signals,
-      trends: visit.trends,
-      hub: hubData,
-      newTrendTerms: terms && state.terms ? terms.filter((t) => !state.terms.includes(t)) : undefined,
-    },
-    null,
-    2,
-  ),
-);
-await mkdir(folder, { recursive: true, mode: 0o700 });
-const tmp = join(folder, randomUUID() + '.tmp');
-await writeFile(tmp, JSON.stringify(next), { mode: 0o600, flag: 'wx' });
-await rename(tmp, file);
