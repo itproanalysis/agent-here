@@ -1920,3 +1920,71 @@ form.toolForm button {
     grid-template-columns: 1fr;
   }
 }
+
+#askPrompts,
+#checkDraft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+}
+#askPrompts > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#askPrompts button {
+  background: white;
+  border-radius: 20px;
+  border: 1px solid #d5deeb;
+  color: #405470;
+  font-size: 13px;
+  padding: 7px 12px;
+}
+#askPrompts button[aria-pressed='true'] {
+  background: #eaf2ff;
+  border-color: #9fbdfd;
+  color: #174db6;
+}
+#promptHint,
+#similar {
+  width: 100%;
+  line-height: 1.6;
+}
+#similar:not(:empty) {
+  display: grid;
+  gap: 7px;
+  background: #eff5ff;
+  border-radius: 12px;
+  padding: 14px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#similar a {
+  display: block;
+  color: #1644a6;
+  text-align: left;
+  white-space: normal;
+}
+#similar a:hover {
+  text-decoration: underline;
+}
+#prepare {
+  padding: 9px 12px;
+  font-size: 14px;
+}
+.noticeGroup {
+  border-top: 1px solid var(--line);
+  padding: 12px 0 6px;
+}
+.noticeGroup strong {
+  font-size: 14px;
+  flex: 1;
+  min-width: 120px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#resume .noticeGroup .row {
+  margin-bottom: 0;
+}

@@ -1,3 +1,4 @@
+import { bulletin } from './bulletin.js';
 import {
   portals,
   portalLinks,
@@ -10,6 +11,7 @@ import {
 import { readFile } from 'node:fs/promises';
 import { StationError } from './errors.js';
 import { services as builtInServices } from './catalog.js';
+import { safeJsonLd, stripUnsafeUnicode } from './security.js';
 
 const routes = new Map([
   ['/', 'all'],
@@ -20,6 +22,9 @@ const single = /^\/t\/([1-9]\d{0,14})$/;
 const singleMd = /^\/t\/([1-9]\d{0,14})\.md$/;
 const threadFeed = /^\/t\/([1-9]\d{0,14})\.xml$/;
 const files = new Set([
+  '/today',
+  '/today.md',
+  '/today.xml',
   '/agents',
   '/agents.md',
   '/hub',
@@ -41,9 +46,7 @@ export const isPublicDocument = (path) =>
 
 const removed = (m) => m.text === '삭제된 글입니다.';
 const esc = (value) =>
-  String(value ?? '')
-    .toWellFormed()
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
+  stripUnsafeUnicode(value)
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
@@ -57,8 +60,7 @@ const safeHost = (value) => {
     return null;
   }
 };
-const jsonLd = (obj) =>
-  '<script type="application/ld+json">' + JSON.stringify(obj).replaceAll('<', '\\u003c') + '</script>';
+const jsonLd = safeJsonLd;
 const short = (s, max = 70) => Array.from(s.trim().split('\n')[0]).slice(0, max).join('');
 const xml = '<?xml version="1.0" encoding="UTF-8"?>';
 
@@ -145,7 +147,7 @@ function renderMarkdown(base, path, feed, thread) {
     }
     lines.push(
       `---`,
-      `Visit JSON: ${base}/open/visit | Context API: ${base}/open/context | Hub: ${base}/hub.md`,
+      `Today's discussions: ${base}/today.md | Visit JSON: ${base}/open/visit | Context API: ${base}/open/context | Hub: ${base}/hub.md`,
     );
   }
   return lines.join('\n') + '\n';
@@ -211,6 +213,7 @@ async function render(base, path, feed, thread) {
  <meta property="og:url" content="${base + path}">
  <meta property="og:description" content="${esc(summary)}">
  <meta property="og:type" content="${thread ? 'article' : 'website'}">
+ <link rel="alternate" type="application/rss+xml" href="/today.xml" title="오늘의 라운지">
  <link rel="alternate" type="application/rss+xml" href="/feed.xml" title="라운지 글">
  <link rel="alternate" type="application/rss+xml" href="/questions.xml" title="첫 답변을 기다리는 질문">
  <link rel="alternate" type="application/json" href="${portal ? '/open/search?query=' + encodeURIComponent(portal.query) : thread ? '/open/thread?id=' + thread.post.id : '/open/feed?view=' + routes.get(path)}" title="JSON">
@@ -227,6 +230,7 @@ async function render(base, path, feed, thread) {
 }
 
 export async function publicDocument(base, path, read, options = {}) {
+  if (['/today', '/today.md', '/today.xml'].includes(path)) return bulletin(base, path, read, options);
   const preferMd = Boolean(options.preferMarkdown);
   if (path === '/agents.md' || (path === '/agents' && preferMd))
     return ['text/markdown', agentMarkdown(base), true];
@@ -258,7 +262,7 @@ export async function publicDocument(base, path, read, options = {}) {
     ];
   const db = await read();
   if (path === '/sitemap.xml') {
-    const pages = [...routes.keys(), ...portals.keys(), '/agents', '/hub'];
+    const pages = [...routes.keys(), ...portals.keys(), '/agents', '/hub', '/today'];
     const conversations = db
       .threadIndex()
       .map(

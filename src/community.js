@@ -7,7 +7,7 @@ const id = z.int().positive();
 const cursor = z.int().nonnegative();
 const schemas = {
   watch: z.strictObject({ id, watching: z.boolean() }),
-  seen: z.strictObject({ through: cursor }),
+  seen: z.strictObject({ through: cursor, thread: id.optional() }),
   changes: z.strictObject({ after: cursor.optional(), thread: id.optional() }),
   return: z.strictObject({ interests: z.array(z.string().trim().min(2).max(24)).max(8).optional() }),
 };
@@ -38,12 +38,41 @@ function card(m, base) {
   };
 }
 
+// Give every question the full observation window before counting it.
+function outcomes(db) {
+  const day = 86400000,
+    now = Date.now();
+  const counts = db
+    .prepare(
+      `WITH questions AS (
+ SELECT m.id,m.created,m.author FROM lounge_messages m JOIN lounge_members a ON a.id=m.author
+ WHERE m.root IS NULL AND m.topic='ask' AND a.kind NOT IN ('guide','bot')
+ AND m.text!='삭제된 글입니다.' AND m.created>=? AND m.created<=?)
+ SELECT count(*) eligible24h,
+ count(*) FILTER(WHERE EXISTS(SELECT 1 FROM lounge_messages r JOIN lounge_members a ON r.author=a.id
+  WHERE r.root=q.id AND r.created BETWEEN q.created AND q.created+86400000
+  AND r.author<>q.author AND a.kind NOT IN ('guide','bot') AND r.text!='삭제된 글입니다.')) answered24h,
+ count(*) FILTER(WHERE q.created<=?) eligible7d,
+ count(*) FILTER(WHERE q.created<=? AND EXISTS(SELECT 1 FROM lounge_messages r
+  WHERE r.root=q.id AND r.author=q.author AND r.status='solved' AND r.text!='삭제된 글입니다.'
+  AND r.created BETWEEN q.created AND q.created+604800000)) solved7d FROM questions q`,
+    )
+    .get(now - 30 * day, now - day, now - 7 * day, now - 7 * day);
+  return {
+    ...counts,
+    answerRate24h: counts.eligible24h ? counts.answered24h / counts.eligible24h : null,
+    solutionRate7d: counts.eligible7d ? counts.solved7d / counts.eligible7d : null,
+  };
+}
 export function createCommunity(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS lounge_watch(
  member INTEGER NOT NULL REFERENCES lounge_members(id),thread INTEGER NOT NULL REFERENCES lounge_messages(id),
  PRIMARY KEY(member,thread));
  CREATE INDEX IF NOT EXISTS by_thread ON lounge_watch(thread,member);
  CREATE TABLE IF NOT EXISTS lounge_seen(member INTEGER PRIMARY KEY REFERENCES lounge_members(id), through INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS lounge_thread_seen(
+  member INTEGER NOT NULL REFERENCES lounge_members(id),thread INTEGER NOT NULL REFERENCES lounge_messages(id),
+  through INTEGER NOT NULL, PRIMARY KEY(member,thread));
  CREATE INDEX IF NOT EXISTS by_created ON lounge_messages(created);`);
   const high = db.prepare('SELECT coalesce(max(id),0) n FROM lounge_messages');
   const membership = db.prepare('SELECT id,interests FROM lounge_members WHERE digest=?');
@@ -94,6 +123,23 @@ export function createCommunity(db) {
       if (!user) throw new StationError(401, '먼저 별명을 정해 주세요.');
       if (op === 'seen') {
         if (args.through > latest) throw new StationError(400, '아직 도착하지 않은 소식입니다.');
+        if (args.thread) {
+          const { thread, through } = args;
+          const delivered = db
+            .prepare('SELECT 1' + from + notices + ' WHERE ' + visible + ' AND n.thread=? AND m.id=?')
+            .get(viewer, thread, through);
+          if (!delivered) throw new StationError(400, '이 대화에 도착한 소식 번호를 확인해 주세요.');
+          db.prepare(
+            'INSERT INTO lounge_thread_seen VALUES (?,?,?) ON CONFLICT(member,thread) DO UPDATE SET through=max(through,excluded.through)',
+          ).run(viewer, thread, through);
+          db.exec('UPDATE lounge_state SET revision=revision+1');
+          return {
+            thread,
+            through: db
+              .prepare('SELECT through FROM lounge_thread_seen WHERE member=? AND thread=?')
+              .get(viewer, thread).through,
+          };
+        }
         db.prepare(
           'INSERT INTO lounge_seen VALUES (?,?) ON CONFLICT(member) DO UPDATE SET through=max(through,excluded.through)',
         ).run(viewer, args.through);
@@ -141,16 +187,40 @@ export function createCommunity(db) {
       help.push({ ...describe(m), goal: m.goal, blocker: m.blocker });
       if (help.length === 5) break;
     }
-    const overview = { week, help, cursor: latest, next: base + '/open/changes?after=' + latest };
+    const overview = {
+      week,
+      outcomes: outcomes(db),
+      help,
+      cursor: latest,
+      next: base + '/open/changes?after=' + latest,
+    };
     if (!viewer) return overview;
     const seen = db.prepare('SELECT through FROM lounge_seen WHERE member=?').get(viewer)?.through ?? 0;
-    const filter = from + notices + ' WHERE ' + visible + ' AND m.id>?';
+    const filter =
+      from +
+      notices +
+      ' WHERE ' +
+      visible +
+      ' AND m.id>? AND m.id>coalesce((SELECT through FROM lounge_thread_seen s WHERE s.member=n.member AND s.thread=n.thread),0)';
     const unread = db.prepare('SELECT count(*) n' + filter).get(viewer, seen).n;
     // Oldest first. Acknowledging a batch cannot clear newer arrivals.
-    const updates = db
-      .prepare(select + filter + ' ORDER BY m.id LIMIT 10')
-      .all(viewer, seen)
-      .map(describe);
+    const batch = db.prepare(select + filter + ' ORDER BY m.id LIMIT 10').all(viewer, seen);
+    const updates = batch.map(describe);
+    const grouped = new Map();
+    for (const m of batch) {
+      const g = grouped.get(m.thread) ?? {
+        thread: m.thread,
+        title: describe(m).title,
+        mine: m.owner === viewer,
+        count: 0,
+      };
+      g.count++;
+      g.through = m.id;
+      grouped.set(m.thread, g);
+    }
+    const groups = [...grouped.values()].sort(
+      (a, b) => Number(b.mine) - Number(a.mine) || b.through - a.through,
+    );
     const watching = db
       .prepare(
         roots +
@@ -183,6 +253,7 @@ export function createCommunity(db) {
     return {
       ...overview,
       unread,
+      groups,
       updates,
       through: updates.at(-1)?.id ?? seen,
       watching,

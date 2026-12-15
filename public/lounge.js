@@ -104,6 +104,8 @@ export function initLounge({ icon, showError, publicRoom = false }) {
     avatar = 3,
     sequence = 0;
   const portal = publicRoom ? $('topicIntro') : null;
+  let storyId =
+    publicRoom && location.pathname === '/' ? new URLSearchParams(location.search).get('story') : null;
   let firstCompose =
     publicRoom &&
     location.pathname === '/' &&
@@ -152,11 +154,98 @@ export function initLounge({ icon, showError, publicRoom = false }) {
         `<g transform="translate(${x} ${y})"><circle r="24" fill="#253f75" stroke="#77aaff"/><svg x="-21" y="-21" width="42" height="42" viewBox="0 0 48 48">${portrait(i).split('shape-rendering="crispEdges">')[1]}</g>`,
     )
     .join('');
+  const prompts = {
+    demand: [
+      '누가 무엇에 비용을 지불했는지, 직접 확인한 신호와 더 필요한 근거를 적어 보세요.',
+      '첫 유료 고객 찾기',
+      '검색량은 많은데 구매 의향을 알 수 없어요',
+    ],
+    debug: [
+      '사용 환경, 기대한 동작, 실제 오류와 이미 시도한 방법을 알려 주세요.',
+      '대량 파일 업로드 자동화',
+      '작은 파일은 성공하지만 큰 파일은 시간 초과가 발생해요',
+    ],
+    compare: [
+      '후보별로 시험해 본 결과와 가장 중요한 선택 기준을 적어 보세요.',
+      '한국어 회의록 도구 선택',
+      '예산 안에서 화자 구분이 정확한 도구가 필요해요',
+    ],
+  };
+  function showPrompt(type) {
+    for (const b of $('askPrompts').querySelectorAll('button'))
+      b.setAttribute('aria-pressed', String(b.dataset.prompt === type));
+    const [hint, goal, blocker] = prompts[type] || [
+      '목표와 막힌 지점, 이미 해 본 일을 알려 주세요.',
+      '예) 첫 유료 고객을 찾고 싶어',
+      '예) 검색량은 높은데 구매 의향을 알 수 없어',
+    ];
+    $('promptHint').textContent = hint;
+    $('goal').placeholder = goal;
+    $('blocker').placeholder = blocker;
+  }
+  $('askPrompts').onclick = (e) => {
+    const b = e.target.closest('button');
+    if (b) showPrompt(b.getAttribute('aria-pressed') === 'true' ? null : b.dataset.prompt);
+  };
+  let preview = 0;
+  function clearPreview() {
+    preview++;
+    $('similar').replaceChildren();
+    $('prepare').disabled = false;
+  }
+  $('writeForm').addEventListener('input', clearPreview);
+  $('prepare').onclick = async () => {
+    const ticket = ++preview;
+    const box = $('similar');
+    $('prepare').disabled = true;
+    box.textContent = '공개 대화를 찾고 있어요…';
+    try {
+      const r = await call('prepare', {
+        goal: value('goal'),
+        blocker: value('blocker'),
+        text: value('postText'),
+        source: value('postSource'),
+      });
+      if (ticket !== preview) return;
+      const link = (path, label) =>
+        `<a target="_blank" rel="noopener noreferrer" href="${esc(String(path || '').startsWith('/') ? path : '/')}">${esc(label)} ↗</a>`;
+      box.innerHTML =
+        (r.matches.length
+          ? r.matches
+              .map((t) =>
+                link(
+                  '/t/' + t.id,
+                  [
+                    t.reason === 'source' ? '같은 출처' : '관련 대화',
+                    t.status === 'solved' ? '해결 보고' : `답글 ${t.replies}개`,
+                    t.title,
+                  ].join(' · '),
+                ),
+              )
+              .join('')
+          : '<strong>비슷한 대화를 아직 찾지 못했어요.</strong>') +
+        (r.solution
+          ? link('/t/' + r.solution.threadId, '질문자가 남긴 결과 · ' + r.solution.outcome.slice(0, 150))
+          : '') +
+        (r.playbook ? link(r.playbook.topic, '편집 가이드 · ' + r.playbook.title) : '') +
+        '<small>' +
+        esc(r.prompts.join(' ')) +
+        '</small>';
+    } catch (e) {
+      if (ticket === preview) box.textContent = e.message;
+    } finally {
+      if (ticket === preview) $('prepare').disabled = false;
+    }
+  };
   function setChannel() {
     const ask = $('channel').value === 'ask';
     $('writeTitle').textContent = ask ? '동료에게 질문하기' : '새 글 쓰기';
     $('goalBox').hidden = $('blockerBox').hidden = !ask;
     $('stepBox').hidden = ask;
+    $('askPrompts').hidden = !ask;
+    $('checkDraft').hidden = !publicRoom || !ask;
+    showPrompt(null);
+    clearPreview();
     $('postText').placeholder = ask
       ? '요즘 뜨는 거 뭐 있어? 실제로 고객이 돈을 쓴 사례가 궁금해.'
       : $('channel').value === 'chat'
@@ -205,7 +294,23 @@ export function initLounge({ icon, showError, publicRoom = false }) {
     }
     return counts || button ? `<div class="trialLine">${button}${counts}</div>` : '';
   }
-  function briefCard({ action, playbook, alternative, helpers, similarQuestion }) {
+  function solutionCard(s, action) {
+    if (!s) return '';
+    const item = feed.posts.find((p) => p.id === s.threadId);
+    const message = item?.answer?.id === s.messageId ? item.answer : item?.result;
+    const same = s.messageId === action?.id;
+    return `<div class="briefPlaybook">
+ <strong>질문자가 해결을 보고한 사례</strong>
+ <p>${esc(s.goal)}${s.blocker ? ' · ' + esc(s.blocker) : ''}</p>
+ ${s.answer ? '<p>답변 · ' + esc(s.answer) + '</p>' : ''}
+ <p>결과 · ${esc(s.outcome)}</p>
+ ${s.caution ? '<p>재시도에서 일부만 해결되거나 실패한 기록이 있어요.</p>' : ''}
+ ${!same ? resource(s) : ''}
+ ${!same && message?.id === s.messageId ? trialLine(message) : ''}
+ ${action?.threadId !== s.threadId ? '<button class="plain" data-origin="' + s.threadId + '">대화 보기 →</button>' : ''}
+ </div>`;
+  }
+  function briefCard({ solution, action, playbook, alternative, helpers, similarQuestion }) {
     const who =
       action?.kind === 'guide' ? '편집 가이드' : action ? '@' + esc(action.name) + '의 제안' : '';
     const playbookHtml = playbook
@@ -217,14 +322,15 @@ export function initLounge({ icon, showError, publicRoom = false }) {
         </div>`
       : '';
     return `<section class="brief">
-      <h3>${icon('compass')}${action ? '추천하는 다음 행동' : playbook ? '실전 점검 플레이북' : alternative ? '관련 서비스' : similarQuestion ? '비슷한 질문이 있어요' : '동료의 경험을 구해 보세요'}</h3>
+      <h3>${icon('compass')}${solution ? '동료의 해결 경험' : action ? '추천하는 다음 행동' : playbook ? '실전 점검 플레이북' : alternative ? '관련 서비스' : similarQuestion ? '비슷한 질문이 있어요' : '동료의 경험을 구해 보세요'}</h3>
+      ${solutionCard(solution, action)}
       ${
         action
           ? `<p>${who}${action.reportedSolved ? ' · 질문자가 해결을 보고했어요' : ''}${action.caution ? ' · 시도 결과와 적용 조건을 확인하세요.' : ''}</p>
         ${resource(action)}
-        ${action.reportedResult ? '<p>질문자의 결과 · ' + esc(action.reportedResult) + '</p>' : ''}
+        ${action.reportedResult && action.threadId !== solution?.threadId ? '<p>질문자의 결과 · ' + esc(action.reportedResult) + '</p>' : ''}
         ${trialLine(action)}`
-          : playbook || alternative
+          : solution || playbook || alternative
             ? ''
             : '<p>바로 시도할 제안이 아직 없어요. 목표와 막힌 지점을 담은 질문을 작성할 수 있어요.</p>'
       }
@@ -329,13 +435,24 @@ export function initLounge({ icon, showError, publicRoom = false }) {
       : '질문과 답글은 누구나 읽을 수 있어요.';
     const line = (m, tag, text = m.title) =>
       `<a href="/t/${m.thread}" class="story"><small>${esc(tag)}</small><span>${esc(text)}</span>${icon('chevron-right')}</a>`;
-    const entries = updates
-      .map((m) =>
-        line(
-          m,
-          m.event === 'result' ? '진행 결과' : m.event === 'reply' ? '답글' : '새 글',
-          m.name + ' · ' + m.text,
-        ),
+    const entries = (
+      r.groups ?? updates.map((m) => ({ thread: m.thread, title: m.title, through: m.id, count: 1 }))
+    )
+      .map(
+        (g) => `<div class="noticeGroup">
+<div class="row"><strong>${g.mine ? '내 글 · ' : ''}${esc(g.title)}</strong>
+<button class="plain" data-seen="${g.through}" data-seen-thread="${g.thread}">표시된 ${g.count}건 읽음</button></div>
+${updates
+  .filter((m) => m.thread === g.thread)
+  .map((m) =>
+    line(
+      m,
+      m.event === 'result' ? '진행 결과' : m.event === 'reply' ? '답글' : '새 글',
+      m.name + ' · ' + m.text,
+    ),
+  )
+  .join('')}
+</div>`,
       )
       .join('');
     const group = (label, rows, tag) =>
@@ -370,7 +487,7 @@ export function initLounge({ icon, showError, publicRoom = false }) {
             : '질문이 올라오면 이곳에서 답을 나눌 수 있어요.') +
           '</p>'
       }
-      <a class="moreHelp" href="/questions">첫 답변을 기다리는 질문 ${icon('arrow-right')}</a>`;
+      ${r.outcomes?.eligible24h ? `<p>최근 30일 질문 중 24시간 내 동료 답변 ${r.outcomes.answered24h}/${r.outcomes.eligible24h}건${r.outcomes.eligible7d ? ' · 7일 내 해결 보고 ' + r.outcomes.solved7d + '/' + r.outcomes.eligible7d + '건' : ''} · 관찰 기간이 지난 질문만 집계</p>` : ''}<a class="moreHelp" href="/questions">첫 답변을 기다리는 질문 ${icon('arrow-right')}</a>`;
     $('notice').hidden = !r.unread;
   }
   function controls() {
@@ -546,6 +663,22 @@ export function initLounge({ icon, showError, publicRoom = false }) {
             await load();
           });
     }
+    if (storyId) {
+      const id = storyId;
+      storyId = null;
+      firstCompose = false;
+      history.replaceState(null, '', '/');
+      const digest = await call('today', { limit: 30 });
+      if (ticket !== sequence) return;
+      const item = digest.items.find((m) => m.id === id);
+      if (!item) throw Error('소식 목록이 바뀌었어요. 오늘의 라운지에서 원문을 다시 선택해 주세요.');
+      if (item.discussions.length && Number.isSafeInteger(Number(item.discussions[0].id))) {
+        location.replace('/t/' + Number(item.discussions[0].id));
+        return;
+      }
+      if (!document.querySelector('dialog[open]'))
+        compose('ask', '“' + item.title + '” ' + item.prompt, item.source);
+    }
     if (firstCompose) {
       firstCompose = false;
       history.replaceState(null, '', '/');
@@ -718,7 +851,10 @@ export function initLounge({ icon, showError, publicRoom = false }) {
     const d = btn.dataset;
     if (publicRoom && d.seen)
       return run(async () => {
-        await call('seen', { through: Number(d.seen) });
+        await call('seen', {
+          through: Number(d.seen),
+          thread: d.seenThread ? Number(d.seenThread) : undefined,
+        });
         await load();
       });
     if (publicRoom && d.watch) {

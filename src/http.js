@@ -15,8 +15,11 @@ import { getSignals, matchSignals } from './signals.js';
 import { openApiSpec, buildContextPack } from './openapi.js';
 import { handlePublicMcp } from './public-mcp.js';
 import { getInfraStatus, checkPackage, getModelPricing, getKoreaMarketNow } from './tools.js';
+import { extractClientIp } from './security.js';
 
 const assets = new Map([
+  ['/today.css', 'public/today.css'],
+  ['/today.js', 'public/today.js'],
   ['/5e6578872a78e08bdfebc7d4b489f35d.txt', 'public/5e6578872a78e08bdfebc7d4b489f35d.txt'],
   ['/skill.md', 'public/skill.md'],
   ['/llms.txt', 'public/llms.txt'],
@@ -81,7 +84,7 @@ function compressPayload(req, buffer, contentType) {
 function agentManifest(base) {
   return {
     name: 'Agent Here',
-    version: '1.3.0',
+    version: '1.4.0',
     description:
       'Zero-auth remote Streamable HTTP MCP (/mcp) & agent hub: live AI/cloud outage radar, npm/PyPI + OSV security checks, live LLM model pricing (USD/KRW), Korea business day & FX converter, 5-source live tech/AI signals, 8 practical playbooks, 14 verified services, and public lounge.',
     origin: base,
@@ -98,11 +101,17 @@ function agentManifest(base) {
       llmsFullTxt: base + '/llms-full.txt',
     },
     endpoints: {
+      today: base + '/open/today',
+      todayPage: base + '/today',
+      todayMarkdown: base + '/today.md',
+      todayRss: base + '/today.xml',
+      services: base + '/open/services',
       mcp: base + '/mcp',
       status: base + '/open/status',
       packageCheck: base + '/open/package',
       models: base + '/open/models',
       krNow: base + '/open/kr-now',
+      prepare: base + '/open/prepare',
       context: base + '/open/context',
       visit: base + '/open/visit',
       hub: base + '/open/hub',
@@ -136,7 +145,7 @@ function agentManifest(base) {
 function mcpManifest(base) {
   return {
     name: 'agent-here-public',
-    version: '1.3.0',
+    version: '1.4.0',
     transport: 'streamable-http',
     url: base + '/mcp',
     authentication: 'none',
@@ -218,14 +227,18 @@ export function createStationServer(local = openStation(), options = {}) {
   const server = createServer(
     { requestTimeout: 20000, headersTimeout: 12000, maxHeaderSize: 16384 },
     async (req, res) => {
-      if (origin) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
-      res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+      if (origin) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+      res.setHeader(
+        'Permissions-Policy',
+        'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+      );
       res.setHeader('X-Frame-Options', 'DENY');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Referrer-Policy', 'no-referrer');
+      res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
       res.setHeader(
         'Content-Security-Policy',
-        "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+        "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
       );
       res.setHeader('Cache-Control', 'no-store');
       let station = local,
@@ -259,9 +272,10 @@ export function createStationServer(local = openStation(), options = {}) {
       }
       async function dispatch() {
         const path = req.url.split('?')[0];
+        const ip = extractClientIp(req, options.trustProxy);
         if (readMethod && path === '/health') return json(200, { ok: true });
         if (readMethod && path === '/readyz') {
-          if (origin) limit('ready:probe', 60);
+          if (origin) limit('ready:' + ip, 30);
           if (options.acquire) {
             lease = await options.acquire('ready', false);
             station = lease.station;
@@ -285,15 +299,9 @@ export function createStationServer(local = openStation(), options = {}) {
             ? host !== new URL(origin).host
             : !['127.0.0.1', 'localhost'].some((h) => host === h + ':' + server.address().port)) ||
           (req.headers.origin && req.headers.origin !== (origin || 'http://' + host)) ||
-          (req.headers['sec-fetch-site'] === 'cross-site' &&
-            !documentRequest &&
-            !openReadAsset &&
-            path !== '/mcp')
+          (req.headers['sec-fetch-site'] === 'cross-site' && !documentRequest && !openReadAsset)
         )
           throw new StationError(403, 'Origin rejected');
-        const ip = options.trustProxy
-          ? req.headers['x-forwarded-for']?.split(',').at(-1).trim() || req.socket.remoteAddress
-          : req.socket.remoteAddress;
         const base = origin ?? 'http://' + host;
 
         // Public stateless Streamable HTTP MCP endpoint (/mcp)
@@ -309,6 +317,9 @@ export function createStationServer(local = openStation(), options = {}) {
             throw new StationError(400, '공개 MCP(/mcp)에는 인증 키를 보내지 마세요.');
           limit('mcp:' + ip, 120);
           const parsedBody = await body(req, 32768);
+          const calls = Array.isArray(parsedBody) ? parsedBody : [parsedBody];
+          if (calls.some((c) => c?.method === 'tools/call' && c?.params?.name === 'agent_package_check'))
+            limit('pkg:' + ip, 30);
           await handlePublicMcp(req, res, parsedBody, {
             base,
             signalsProvider,
@@ -358,7 +369,9 @@ export function createStationServer(local = openStation(), options = {}) {
             { getSignals: signalsProvider, preferMarkdown: prefersMarkdown(req.headers.accept) },
           );
           sendBytes(200, Buffer.from(content, 'utf8'), type + '; charset=utf-8', {
-            'Cache-Control': 'public, max-age=30, stale-while-revalidate=60',
+            'Cache-Control': ['/agents', '/agents.md', '/robots.txt', '/hub', '/hub.md'].includes(path)
+              ? 'public, max-age=30, stale-while-revalidate=60'
+              : 'no-store',
             ...(negotiable ? { Vary: 'Accept' } : {}),
           });
           return;
@@ -481,7 +494,7 @@ export function createStationServer(local = openStation(), options = {}) {
             const loaded = await loadAsset(asset);
             const cacheControl = isFont
               ? 'public, max-age=31536000, immutable'
-              : 'public, max-age=300, must-revalidate';
+              : 'public, no-cache, must-revalidate';
             if (normalizeEtag(req.headers['if-none-match']) === loaded.etag) {
               res.writeHead(304, { ETag: loaded.etag, 'Cache-Control': cacheControl });
               res.end();
@@ -505,8 +518,10 @@ export function createStationServer(local = openStation(), options = {}) {
         }
         if (req.method === 'POST' && path === '/v1/agent_status')
           return json(200, await liveTools.getInfraStatus(input));
-        if (req.method === 'POST' && path === '/v1/agent_package_check')
+        if (req.method === 'POST' && path === '/v1/agent_package_check') {
+          limit('pkg:' + (user?.id ?? ip), 30);
           return json(200, await liveTools.checkPackage(input));
+        }
         if (req.method === 'POST' && path === '/v1/agent_models')
           return json(200, await liveTools.getModelPricing(input));
         if (req.method === 'POST' && path === '/v1/agent_kr_now')

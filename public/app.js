@@ -518,10 +518,10 @@ function initToolbox() {
       const secClass = d.security?.status === 'vulnerable' || d.deprecated ? 'warn' : 'ok';
       const vulns = (d.security?.vulnerabilities || [])
         .slice(0, 3)
-        .map(
-          (v) =>
-            `<div>· <a href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">${esc(v.id)}</a> ${esc(v.summary)}${v.fixedIn ? ' (패치: ' + esc(v.fixedIn) + ')' : ''}</div>`,
-        )
+        .map((v) => {
+          const href = /^https:\/\//i.test(String(v.url || '')) ? v.url : 'https://osv.dev/';
+          return `<div>· <a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(v.id)}</a> ${esc(v.summary)}${v.fixedIn ? ' (패치: ' + esc(v.fixedIn) + ')' : ''}</div>`;
+        })
         .join('');
       $('pkgOut').innerHTML =
         `<div class="${secClass}">${esc(d.advice)}</div>` +

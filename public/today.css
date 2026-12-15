@@ -1,0 +1,288 @@
+body {
+  background: #f6f8fc;
+}
+.bar {
+  gap: 26px;
+}
+.bar .primary {
+  margin-left: auto;
+  min-height: 40px;
+  padding: 9px 17px;
+  font-size: 14px;
+}
+.wrap {
+  max-width: 1136px;
+}
+main.wrap {
+  padding: 28px 0 64px;
+}
+.mast,
+.columns,
+.links,
+.sourceRow,
+.counter,
+.counter label,
+.edition,
+.health,
+#categories {
+  display: flex;
+  align-items: center;
+}
+.mast {
+  justify-content: space-between;
+  border-radius: 21px;
+  padding: 34px 40px;
+  color: white;
+  background:
+    radial-gradient(ellipse at 86% 110%, #235ada 0, transparent 58%),
+    linear-gradient(130deg, #0b1a38, #1a376b);
+}
+.edition {
+  font: 700 12px/1.5 Arial;
+  letter-spacing: 0.14em;
+  gap: 10px;
+  color: #9ac5ff;
+}
+.mast h1 {
+  font-size: 34px;
+  margin: 12px 0 5px;
+  letter-spacing: -0.05em;
+}
+.mast p {
+  margin: 0;
+  font-size: 15px;
+  color: #d0e3ff;
+}
+.links,
+#categories {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.links a,
+#categories button {
+  font-size: 13px;
+  border-radius: 22px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  background: white;
+}
+.links a {
+  background: #ffffff0a;
+  border-color: #ffffff50;
+}
+.links a:hover {
+  background: #ffffff26;
+}
+.columns {
+  align-items: flex-start;
+  gap: 25px;
+  margin-top: 26px;
+}
+.stream {
+  min-width: 0;
+  flex: 1;
+}
+aside {
+  width: 310px;
+  display: grid;
+  gap: 16px;
+}
+.storyCard,
+aside section,
+.empty {
+  padding: 23px 26px;
+  background: white;
+  border: 1px solid #dde5f1;
+  border-radius: 16px;
+}
+.empty {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.empty button,
+.empty a {
+  color: var(--blue);
+}
+.storyCard {
+  margin-bottom: 14px;
+}
+#categories button[aria-pressed='true'] {
+  background: #142544;
+  color: white;
+  border-color: #142544;
+}
+.counter {
+  justify-content: space-between;
+  font-size: 13px;
+  color: #586982;
+  margin: 14px 3px;
+}
+.counter label {
+  cursor: pointer;
+  gap: 6px;
+}
+.counter input {
+  width: 16px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.sourceRow {
+  gap: 10px;
+  font-size: 12px;
+  color: var(--soft);
+  flex-wrap: wrap;
+}
+.provider {
+  color: #1753bf;
+  font-weight: 700;
+}
+.unseen {
+  padding: 2px 7px;
+  background: #e3f8ef;
+  color: #087453;
+  border-radius: 6px;
+}
+.sourceRow button {
+  margin-left: auto;
+}
+.sourceRow button:hover,
+.storyCard h2 a:hover,
+.question:hover {
+  color: var(--blue);
+}
+.storyCard h2 {
+  margin: 10px 0 7px;
+}
+.storyCard h2 a {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.45;
+  letter-spacing: -0.025em;
+}
+.storyCard h2 .icon {
+  vertical-align: middle;
+  color: #8793a8;
+}
+.storyCard p,
+aside p {
+  color: #556780;
+  margin: 0 0 14px;
+  line-height: 1.75;
+}
+.discuss {
+  width: fit-content;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--blue);
+}
+.conversation,
+.question {
+  font-size: 14px;
+  gap: 10px;
+  text-align: left;
+  justify-content: space-between;
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.conversation span,
+.question span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.conversation b {
+  color: var(--blue);
+  font-size: 13px;
+}
+aside section {
+  padding: 21px;
+}
+aside h2 {
+  margin: 0 0 14px;
+  gap: 10px;
+  font-size: 17px;
+}
+aside .icon {
+  color: var(--blue);
+}
+aside .discuss {
+  margin-top: 16px;
+}
+.health {
+  justify-content: space-between;
+  font-size: 13px;
+  padding: 5px 0;
+}
+.health small {
+  font-size: 12px;
+  color: var(--soft);
+}
+.health + p {
+  font-size: 12px;
+  margin: 12px 0 0;
+}
+@media (max-width: 940px) {
+  .columns {
+    display: block;
+  }
+  aside {
+    width: auto;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  }
+  .mast {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 20px;
+  }
+}
+@media (max-width: 680px) {
+  .bar {
+    gap: 12px;
+    font-size: 12px;
+  }
+  .bar a[href='/hub'] {
+    display: none;
+  }
+  .bar .primary {
+    font-size: 12px;
+    padding: 8px 11px;
+  }
+  .bar .brand {
+    font-size: 20px;
+  }
+  .brand img {
+    width: 26px;
+  }
+  .mast {
+    padding: 24px;
+  }
+  .mast h1 {
+    font-size: 28px;
+  }
+  .links a,
+  #categories button {
+    font-size: 12px;
+    padding: 7px 10px;
+  }
+  .storyCard {
+    padding: 17px;
+  }
+  .storyCard h2 a {
+    font-size: 17px;
+  }
+  .sourceRow {
+    gap: 6px;
+  }
+  .sourceRow time {
+    font-size: 11px;
+  }
+  .columns {
+    margin-top: 18px;
+  }
+  main.wrap {
+    padding-top: 15px;
+  }
+}

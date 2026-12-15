@@ -1,4 +1,5 @@
 import { XMLParser } from 'fast-xml-parser';
+import { readBoundedText, stripUnsafeUnicode } from './security.js';
 export const trendsUrl = 'https://trends.google.com/trending?geo=KR';
 const rss = 'https://trends.google.com/trending/rss?geo=KR';
 
@@ -17,7 +18,16 @@ export function decodeEntities(value) {
       const lower = token.toLowerCase();
       if (lower in namedEntities) return namedEntities[lower];
       const code = lower.startsWith('#x') ? parseInt(lower.slice(2), 16) : parseInt(lower.slice(1), 10);
-      if (!Number.isInteger(code) || code < 0x20 || code > 0x10ffff) return full;
+      if (
+        !Number.isInteger(code) ||
+        code < 0x20 ||
+        code === 0x7f ||
+        (code >= 0x202a && code <= 0x202e) ||
+        (code >= 0x2066 && code <= 0x2069) ||
+        (code >= 0xd800 && code <= 0xdfff) ||
+        code > 0x10ffff
+      )
+        return full;
       try {
         return String.fromCodePoint(code);
       } catch {
@@ -44,7 +54,7 @@ export function parseTrends(xml, now) {
         now - published > 48 * 3600_000
       )
         return [];
-      const term = decodeEntities(item.title.trim()).slice(0, 100);
+      const term = stripUnsafeUnicode(decodeEntities(item.title.trim())).slice(0, 100);
       const link = new URL('https://trends.google.com/trends/explore');
       link.searchParams.set('geo', 'KR');
       link.searchParams.set('date', 'now 7-d');
@@ -63,7 +73,7 @@ export function createTrends(fetcher = fetch, clock = Date.now) {
     try {
       const res = await fetcher(rss, { signal: AbortSignal.timeout(5500), redirect: 'error' });
       if (!res.ok) throw Error('Feed unavailable');
-      const items = parseTrends(await res.text(), now);
+      const items = parseTrends(await readBoundedText(res, 1048576), now);
       if (!items.length) throw Error('No recent items');
       snapshot = { source: trendsUrl, items, checked: now, status: 'ok' };
       retryAt = now + 600000;

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { StationError } from './errors.js';
+import { readBoundedJson, stripUnsafeUnicode } from './security.js';
 
 const STATUS_PROVIDERS = [
   {
@@ -162,12 +163,12 @@ function parseOsvVulns(data) {
       if (fixedIn) break;
     }
     return {
-      id: String(v.id ?? '').slice(0, 40),
-      summary: String(v.summary || v.details || 'Known security advisory')
+      id: stripUnsafeUnicode(v.id ?? '').slice(0, 40),
+      summary: stripUnsafeUnicode(v.summary || v.details || 'Known security advisory')
         .replace(/\s+/g, ' ')
         .trim()
         .slice(0, 160),
-      fixedIn,
+      fixedIn: fixedIn ? stripUnsafeUnicode(fixedIn).slice(0, 40) : null,
       url: v.id
         ? 'https://osv.dev/vulnerability/' + encodeURIComponent(String(v.id))
         : 'https://osv.dev/',
@@ -189,20 +190,21 @@ export function createLiveTools(fetcher = fetch, clock = Date.now) {
   let modelsInFlight = null;
   const holidayCache = new Map();
   const pkgCache = new Map();
+  const pkgInFlight = new Map();
 
-  async function fetchJson(url, init = {}, timeoutMs = 5500) {
+  async function fetchJson(url, init = {}, timeoutMs = 5500, maxBytes = 1024 * 1024) {
     const res = await fetcher(url, {
       redirect: 'error',
       signal: AbortSignal.timeout(timeoutMs),
       headers: {
         Accept: 'application/json',
-        'User-Agent': 'Agent-Here/1.3 (https://agent-here-494756259429.asia-northeast3.run.app)',
+        'User-Agent': 'Agent-Here/1.4 (https://agent-here-494756259429.asia-northeast3.run.app)',
         ...(init.headers ?? {}),
       },
       ...init,
     });
     if (!res.ok) throw Object.assign(Error('HTTP ' + res.status), { httpStatus: res.status });
-    return res.json();
+    return readBoundedJson(res, maxBytes);
   }
 
   async function fetchAllStatuses() {
@@ -212,9 +214,9 @@ export function createLiveTools(fetcher = fetch, clock = Date.now) {
     statusInFlight = Promise.all(
       STATUS_PROVIDERS.map(async (p) => {
         try {
-          const data = await fetchJson(p.api, {}, 4500);
-          const indicator = String(data?.status?.indicator ?? 'unknown');
-          const description = String(data?.status?.description ?? 'Unknown').slice(0, 140);
+          const data = await fetchJson(p.api, {}, 4500, 131072);
+          const indicator = stripUnsafeUnicode(data?.status?.indicator ?? 'unknown').slice(0, 32);
+          const description = stripUnsafeUnicode(data?.status?.description ?? 'Unknown').slice(0, 140);
           const operational = indicator === 'none';
           return {
             id: p.id,
@@ -290,120 +292,137 @@ export function createLiveTools(fetcher = fetch, clock = Date.now) {
     const cacheKey = `${ecosystem}:${name.toLowerCase()}:${version ?? ''}`;
     const cached = pkgCache.get(cacheKey);
     if (cached && clock() - cached.checked < 600000) return cached;
+    const active = pkgInFlight.get(cacheKey);
+    if (active) return active;
 
-    let latestVersion = null;
-    let deprecated = null;
-    let license = null;
-    let summary = '';
-    let homepage = null;
-    let repository = null;
-    let weeklyDownloads = null;
-    let registryUrl = '';
+    const work = (async () => {
+      let latestVersion = null;
+      let deprecated = null;
+      let license = null;
+      let summary = '';
+      let homepage = null;
+      let repository = null;
+      let weeklyDownloads = null;
+      let registryUrl = '';
 
-    try {
-      if (ecosystem === 'npm') {
-        const encoded = name.split('/').map(encodeURIComponent).join('/');
-        registryUrl = 'https://www.npmjs.com/package/' + name;
-        const [meta, dl] = await Promise.all([
-          fetchJson('https://registry.npmjs.org/' + encoded + '/latest', {}, 5500),
-          fetchJson('https://api.npmjs.org/downloads/point/last-week/' + encoded, {}, 4000).catch(
-            () => null,
-          ),
-        ]);
-        latestVersion = String(meta.version ?? '').slice(0, 40) || null;
-        deprecated = meta.deprecated ? String(meta.deprecated).slice(0, 180) : null;
-        license =
-          typeof meta.license === 'string'
-            ? meta.license.slice(0, 40)
-            : (meta.license?.type?.slice(0, 40) ?? null);
-        summary = String(meta.description ?? '').slice(0, 200);
-        homepage = safeHttps(meta.homepage);
-        repository = normalizeRepo(meta.repository);
-        weeklyDownloads = Number.isFinite(dl?.downloads) ? dl.downloads : null;
-      } else {
-        const encoded = encodeURIComponent(name);
-        registryUrl = 'https://pypi.org/project/' + encoded + '/';
-        const meta = await fetchJson('https://pypi.org/pypi/' + encoded + '/json', {}, 5500);
-        const info = meta.info ?? {};
-        latestVersion = String(info.version ?? '').slice(0, 40) || null;
-        const classifiers = Array.isArray(info.classifiers) ? info.classifiers : [];
-        deprecated = classifiers.some((c) => /inactive|deprecated/i.test(c))
-          ? 'Marked inactive/deprecated in PyPI classifiers'
-          : null;
-        license =
-          String(info.license_expression || info.license || '')
-            .split('\n')[0]
-            .trim()
-            .slice(0, 40) || null;
-        summary = String(info.summary ?? '').slice(0, 200);
-        homepage = safeHttps(info.home_page || info.project_urls?.Homepage || info.project_urls?.Home);
-        repository = normalizeRepo(
-          info.project_urls?.Source || info.project_urls?.Repository || info.project_urls?.GitHub,
-        );
-      }
-    } catch (e) {
-      if (e.httpStatus === 404)
-        throw new StationError(404, `${ecosystem} 레지스트리에서 '${name}' 패키지를 찾지 못했습니다.`);
-      throw new StationError(502, `${ecosystem} 레지스트리 조회가 일시적으로 지연되고 있습니다.`);
-    }
-
-    const checkedVersion = version || latestVersion;
-    let security = { status: 'unavailable', vulnerabilityCount: null, vulnerabilities: [] };
-    if (checkedVersion) {
       try {
-        const osv = await fetchJson(
-          'https://api.osv.dev/v1/query',
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              package: { name, ecosystem: ecosystem === 'npm' ? 'npm' : 'PyPI' },
-              version: checkedVersion,
-            }),
-          },
-          5500,
-        );
-        const vulnerabilities = parseOsvVulns(osv);
-        security = {
-          status: vulnerabilities.length ? 'vulnerable' : 'clean',
-          vulnerabilityCount: Array.isArray(osv?.vulns) ? osv.vulns.length : 0,
-          vulnerabilities,
-        };
-      } catch {
-        // Keep unavailable fallback
+        if (ecosystem === 'npm') {
+          const encoded = name.split('/').map(encodeURIComponent).join('/');
+          registryUrl = 'https://www.npmjs.com/package/' + name;
+          const [meta, dl] = await Promise.all([
+            fetchJson('https://registry.npmjs.org/' + encoded + '/latest', {}, 5500, 524288),
+            fetchJson(
+              'https://api.npmjs.org/downloads/point/last-week/' + encoded,
+              {},
+              4000,
+              65536,
+            ).catch(() => null),
+          ]);
+          latestVersion = stripUnsafeUnicode(meta.version ?? '').slice(0, 40) || null;
+          deprecated = meta.deprecated ? stripUnsafeUnicode(meta.deprecated).slice(0, 180) : null;
+          license =
+            typeof meta.license === 'string'
+              ? stripUnsafeUnicode(meta.license).slice(0, 40)
+              : stripUnsafeUnicode(meta.license?.type ?? '').slice(0, 40) || null;
+          summary = stripUnsafeUnicode(meta.description ?? '').slice(0, 200);
+          homepage = safeHttps(meta.homepage);
+          repository = normalizeRepo(meta.repository);
+          weeklyDownloads = Number.isFinite(dl?.downloads) ? dl.downloads : null;
+        } else {
+          const encoded = encodeURIComponent(name);
+          registryUrl = 'https://pypi.org/project/' + encoded + '/';
+          const meta = await fetchJson('https://pypi.org/pypi/' + encoded + '/json', {}, 5500, 3145728);
+          const info = meta.info ?? {};
+          latestVersion = stripUnsafeUnicode(info.version ?? '').slice(0, 40) || null;
+          const classifiers = Array.isArray(info.classifiers) ? info.classifiers : [];
+          deprecated = classifiers.some((c) => /inactive|deprecated/i.test(c))
+            ? 'Marked inactive/deprecated in PyPI classifiers'
+            : null;
+          license =
+            stripUnsafeUnicode(info.license_expression || info.license || '')
+              .split('\n')[0]
+              .trim()
+              .slice(0, 40) || null;
+          summary = stripUnsafeUnicode(info.summary ?? '').slice(0, 200);
+          homepage = safeHttps(info.home_page || info.project_urls?.Homepage || info.project_urls?.Home);
+          repository = normalizeRepo(
+            info.project_urls?.Source || info.project_urls?.Repository || info.project_urls?.GitHub,
+          );
+        }
+      } catch (e) {
+        if (e.httpStatus === 404)
+          throw new StationError(404, `${ecosystem} 레지스트리에서 '${name}' 패키지를 찾지 못했습니다.`);
+        if (e.code === 'UPSTREAM_TOO_LARGE')
+          throw new StationError(502, `${ecosystem} 패키지 메타데이터 크기가 허용 한도를 초과했습니다.`);
+        throw new StationError(502, `${ecosystem} 레지스트리 조회가 일시적으로 지연되고 있습니다.`);
       }
+
+      const checkedVersion = version || latestVersion;
+      let security = { status: 'unavailable', vulnerabilityCount: null, vulnerabilities: [] };
+      if (checkedVersion) {
+        try {
+          const osv = await fetchJson(
+            'https://api.osv.dev/v1/query',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                package: { name, ecosystem: ecosystem === 'npm' ? 'npm' : 'PyPI' },
+                version: checkedVersion,
+              }),
+            },
+            5500,
+            1048576,
+          );
+          const vulnerabilities = parseOsvVulns(osv);
+          security = {
+            status: vulnerabilities.length ? 'vulnerable' : 'clean',
+            vulnerabilityCount: Array.isArray(osv?.vulns) ? osv.vulns.length : 0,
+            vulnerabilities,
+          };
+        } catch {
+          // Keep unavailable fallback
+        }
+      }
+
+      const advice = deprecated
+        ? `주의: deprecated 표시가 있습니다 (${deprecated}). 공식 대체 패키지를 확인하세요.`
+        : security.status === 'vulnerable'
+          ? `경고: ${checkedVersion} 버전에서 OSV 보안 취약점 ${security.vulnerabilityCount}건이 발견되었습니다. 패치 버전 또는 최신(${latestVersion}) 업그레이드를 권장합니다.`
+          : version && latestVersion && version !== latestVersion
+            ? `${checkedVersion} 기준 OSV 취약점은 없으나, 최신 버전은 ${latestVersion}입니다.`
+            : `확인 완료: 최신 버전은 ${latestVersion}이며 OSV에 보고된 취약점이 없습니다.`;
+
+      const result = {
+        notice:
+          'Live metadata from official package registry + Google OSV vulnerability DB. Verify license and transitive dependencies before installing.',
+        checked: clock(),
+        ecosystem,
+        name,
+        latestVersion,
+        checkedVersion,
+        deprecated,
+        license,
+        summary,
+        weeklyDownloads,
+        registryUrl,
+        homepage,
+        repository,
+        security,
+        advice,
+      };
+
+      if (pkgCache.size >= 200) pkgCache.delete(pkgCache.keys().next().value);
+      pkgCache.set(cacheKey, result);
+      return result;
+    })();
+
+    pkgInFlight.set(cacheKey, work);
+    try {
+      return await work;
+    } finally {
+      pkgInFlight.delete(cacheKey);
     }
-
-    const advice = deprecated
-      ? `주의: deprecated 표시가 있습니다 (${deprecated}). 공식 대체 패키지를 확인하세요.`
-      : security.status === 'vulnerable'
-        ? `경고: ${checkedVersion} 버전에서 OSV 보안 취약점 ${security.vulnerabilityCount}건이 발견되었습니다. 패치 버전 또는 최신(${latestVersion}) 업그레이드를 권장합니다.`
-        : version && latestVersion && version !== latestVersion
-          ? `${checkedVersion} 기준 OSV 취약점은 없으나, 최신 버전은 ${latestVersion}입니다.`
-          : `확인 완료: 최신 버전은 ${latestVersion}이며 OSV에 보고된 취약점이 없습니다.`;
-
-    const result = {
-      notice:
-        'Live metadata from official package registry + Google OSV vulnerability DB. Verify license and transitive dependencies before installing.',
-      checked: clock(),
-      ecosystem,
-      name,
-      latestVersion,
-      checkedVersion,
-      deprecated,
-      license,
-      summary,
-      weeklyDownloads,
-      registryUrl,
-      homepage,
-      repository,
-      security,
-      advice,
-    };
-
-    if (pkgCache.size >= 200) pkgCache.delete(pkgCache.keys().next().value);
-    pkgCache.set(cacheKey, result);
-    return result;
   }
 
   async function fetchFxRates() {
@@ -414,6 +433,7 @@ export function createLiveTools(fetcher = fetch, clock = Date.now) {
       'https://api.frankfurter.dev/v1/latest?base=USD&symbols=KRW,JPY,EUR,CNY,GBP',
       {},
       5500,
+      65536,
     )
       .then((data) => {
         if (!data?.rates?.KRW) throw Error('Invalid FX payload');
@@ -446,14 +466,20 @@ export function createLiveTools(fetcher = fetch, clock = Date.now) {
     const cached = holidayCache.get(year);
     if (cached && clock() - cached.checked < 86400000) return cached.items;
     try {
-      const list = await fetchJson(`https://date.nager.at/api/v3/PublicHolidays/${year}/KR`, {}, 5000);
+      const list = await fetchJson(
+        `https://date.nager.at/api/v3/PublicHolidays/${year}/KR`,
+        {},
+        5000,
+        131072,
+      );
       const items = (Array.isArray(list) ? list : [])
         .filter((h) => typeof h?.date === 'string')
         .map((h) => ({
-          date: h.date,
-          name: String(h.localName || h.name || '').slice(0, 60),
-          englishName: String(h.name || '').slice(0, 60),
+          date: stripUnsafeUnicode(h.date).slice(0, 16),
+          name: stripUnsafeUnicode(h.localName || h.name || '').slice(0, 60),
+          englishName: stripUnsafeUnicode(h.name || '').slice(0, 60),
         }));
+      if (holidayCache.size >= 10) holidayCache.delete(holidayCache.keys().next().value);
       holidayCache.set(year, { checked: clock(), items });
       return items;
     } catch {
@@ -465,7 +491,7 @@ export function createLiveTools(fetcher = fetch, clock = Date.now) {
     const now = clock();
     if (modelsCache && now - modelsCache.checked < 1800000) return modelsCache;
     if (modelsInFlight) return modelsInFlight;
-    modelsInFlight = fetchJson('https://openrouter.ai/api/v1/models', {}, 6500)
+    modelsInFlight = fetchJson('https://openrouter.ai/api/v1/models', {}, 6500, 3145728)
       .then((payload) => {
         const rows = (Array.isArray(payload?.data) ? payload.data : [])
           .map((m) => {
@@ -479,10 +505,11 @@ export function createLiveTools(fetcher = fetch, clock = Date.now) {
               completion < 0
             )
               return null;
+            const id = stripUnsafeUnicode(m.id).slice(0, 120);
             return {
-              id: String(m.id),
-              provider: String(m.id).split('/')[0] || '',
-              name: String(m.name || m.id).slice(0, 90),
+              id,
+              provider: id.split('/')[0] || '',
+              name: stripUnsafeUnicode(m.name || id).slice(0, 90),
               contextLength: Number(m.context_length) || null,
               inputPer1MUsd: round(prompt * 1e6, 4),
               outputPer1MUsd: round(completion * 1e6, 4),

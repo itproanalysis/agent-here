@@ -1,6 +1,7 @@
 import { XMLParser } from 'fast-xml-parser';
 import { decodeEntities, getTrends } from './trends.js';
 import { matcher } from './knowledge.js';
+import { readBoundedJson, readBoundedText, stripUnsafeUnicode } from './security.js';
 
 const SOURCES = {
   tech_kr: {
@@ -50,10 +51,12 @@ function safeHttps(raw) {
 }
 
 function stripHtml(value, max = 180) {
-  const plain = decodeEntities(
-    String(value ?? '')
-      .replace(/<li[^>]*>/gi, ' · ')
-      .replace(/<[^>]+>/g, ' '),
+  const plain = stripUnsafeUnicode(
+    decodeEntities(
+      String(value ?? '')
+        .replace(/<li[^>]*>/gi, ' · ')
+        .replace(/<[^>]+>/g, ' '),
+    ),
   )
     .replace(/\s+/g, ' ')
     .replace(/^[\s·]+/, '')
@@ -74,7 +77,7 @@ export function parseGeekNews(xml, now) {
   return [entries]
     .flat()
     .flatMap((entry) => {
-      const title = decodeEntities(String(entry.title ?? ''))
+      const title = stripUnsafeUnicode(decodeEntities(String(entry.title ?? '')))
         .trim()
         .slice(0, 140);
       const rawUrl = entry.id || entry.link?.['@_href'] || '';
@@ -104,7 +107,7 @@ export function parseHackerNews(json, now) {
   if (!Array.isArray(hits)) throw Error('Invalid HN response');
   return hits
     .flatMap((hit) => {
-      const title = decodeEntities(String(hit?.title ?? ''))
+      const title = stripUnsafeUnicode(decodeEntities(String(hit?.title ?? '')))
         .trim()
         .slice(0, 140);
       const discussion =
@@ -144,7 +147,7 @@ export function parseHuggingFace(xml, now) {
   return [items]
     .flat()
     .flatMap((item) => {
-      const title = decodeEntities(String(item?.title ?? ''))
+      const title = stripUnsafeUnicode(decodeEntities(String(item?.title ?? '')))
         .trim()
         .slice(0, 140);
       const url = safeHttps(item?.link);
@@ -173,7 +176,7 @@ export function parseGitHubChangelog(xml, now) {
   return [items]
     .flat()
     .flatMap((item) => {
-      const title = decodeEntities(String(item?.title ?? ''))
+      const title = stripUnsafeUnicode(decodeEntities(String(item?.title ?? '')))
         .trim()
         .slice(0, 140);
       const url = safeHttps(item?.link);
@@ -218,12 +221,12 @@ export function createSignals(fetcher = fetch, clock = Date.now, trendsProvider 
       if (!res.ok) throw Error('Upstream ' + res.status);
       const items =
         source.kind === 'hn'
-          ? parseHackerNews(await res.json(), now)
+          ? parseHackerNews(await readBoundedJson(res, 1048576), now)
           : source.kind === 'atom'
-            ? parseGeekNews(await res.text(), now)
+            ? parseGeekNews(await readBoundedText(res, 1048576), now)
             : source.kind === 'hf'
-              ? parseHuggingFace(await res.text(), now)
-              : parseGitHubChangelog(await res.text(), now);
+              ? parseHuggingFace(await readBoundedText(res, 1048576), now)
+              : parseGitHubChangelog(await readBoundedText(res, 1048576), now);
       if (!items.length) throw Error('Empty feed');
       const entry = {
         id: source.id,

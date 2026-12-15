@@ -1,3 +1,4 @@
+import { sourceThreads } from './today.js';
 import { createCommunity } from './community.js';
 import { accessStore } from './access.js';
 import { impactStore } from './impact.js';
@@ -6,6 +7,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { schemas, route, inferFailure } from './router.js';
 import { openLounge, noticeReader } from './lounge.js';
 import { StationError } from './errors.js';
+import { sameDigest } from './security.js';
 export { StationError };
 
 export function createStation(db, options = {}) {
@@ -35,6 +37,7 @@ export function createStation(db, options = {}) {
     register: impact.register,
     lounge,
     community,
+    sourceThreads: (ids, base) => sourceThreads(db, ids, base),
     nextNotice: noticeReader(db),
     prepareSnapshot() {
       try {
@@ -62,7 +65,7 @@ export function createStation(db, options = {}) {
           )
           .get(id);
         if (!row) throw new StationError(404, '글을 찾을 수 없습니다.');
-        if (!moderator && (!row.digest || row.digest !== hash))
+        if (!moderator && !sameDigest(row.digest, hash))
           throw new StationError(403, '작성한 글만 지울 수 있습니다.');
         db.prepare(
           "UPDATE lounge_messages SET text='삭제된 글입니다.',source=NULL,nextStep=NULL,goal=NULL,blocker=NULL,answerId=NULL,resultId=NULL,status=NULL WHERE id=?",

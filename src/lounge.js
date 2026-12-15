@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { trialsStore, trialStates, canTry, rankThreads, makeBrief, content } from './brief.js';
 import { notes, interestedIn } from './knowledge.js';
 import { StationError } from './errors.js';
+import { stripUnsafeUnicode } from './security.js';
 
 export const channels = { ask: '도움 요청', info: '정보 공유', ideas: '아이디어', chat: '자유 대화' };
 const topic = z.enum(Object.keys(channels));
@@ -390,7 +391,16 @@ export function openLounge(db, routing = {}) {
         }[field] ?? '입력값을 확인해 주세요.',
       );
     }
-    const args = parsed.data;
+    const args = { ...parsed.data };
+    for (const k of ['text', 'goal', 'blocker', 'nextStep', 'bio']) {
+      if (typeof args[k] === 'string') args[k] = stripUnsafeUnicode(args[k]).trim();
+    }
+    if (Array.isArray(args.interests))
+      args.interests = args.interests.map((v) => stripUnsafeUnicode(v).trim()).filter(Boolean);
+    if ('text' in parsed.data && !args.text) fail(400, '내용을 1~1,500자로 입력하세요.');
+    if ('goal' in parsed.data && !args.goal) delete args.goal;
+    if ('blocker' in parsed.data && !args.blocker) delete args.blocker;
+    if ('nextStep' in parsed.data && !args.nextStep) delete args.nextStep;
     const read = ['lounge_feed', 'lounge_thread', 'lounge_search', 'lounge_brief'].includes(op);
     if (key && !/^[a-zA-Z0-9_-]{24,128}$/.test(key)) fail(401, '프로필 키 형식이 올바르지 않습니다.');
     const digest = key ? hash(key) : null;

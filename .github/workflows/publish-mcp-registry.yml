@@ -1,5 +1,7 @@
 name: Publish to Official MCP Registry
 
+permissions: {}
+
 on:
   workflow_dispatch:
   push:

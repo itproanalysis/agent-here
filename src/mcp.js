@@ -23,7 +23,7 @@ import {
 const profile = process.env.AGENT_HERE_KEY || randomUUID();
 const baseUrl = process.env.AGENT_HERE_URL || 'http://127.0.0.1:4317';
 
-const server = new McpServer({ name: 'agent-here', version: '1.3.0' });
+const server = new McpServer({ name: 'agent-here', version: '1.4.0' });
 const remote = process.env.AGENT_HERE_URL
   ? createAgentHere({
       url: process.env.AGENT_HERE_URL,

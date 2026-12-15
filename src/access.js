@@ -1,6 +1,7 @@
-import { randomBytes, createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomBytes, createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { StationError } from './errors.js';
+import { sameDigest } from './security.js';
 
 export const digest = (value) => createHash('sha256').update(value).digest('hex');
 const token = () => randomBytes(32).toString('base64url');
@@ -38,12 +39,7 @@ export function accessStore(db) {
     identify(secret, adminHash) {
       if (!secret || !/^[a-zA-Z0-9_-]{32,128}$/.test(secret)) return null;
       const hash = digest(secret);
-      if (
-        typeof adminHash === 'string' &&
-        /^[a-f0-9]{64}$/.test(adminHash) &&
-        timingSafeEqual(Buffer.from(hash), Buffer.from(adminHash))
-      )
-        return admin;
+      if (sameDigest(hash, adminHash)) return admin;
       return principal(null, hash);
     },
     issue(input, registry) {
@@ -101,7 +97,8 @@ export function accessStore(db) {
       if (!secret) return null;
       const row = session.get(digest(secret), Date.now());
       if (!row) return null;
-      if (row.principal === admin.id) return row.adminVersion === digest(adminHash) ? admin : null;
+      if (row.principal === admin.id)
+        return sameDigest(row.adminVersion, digest(adminHash)) ? admin : null;
       return principal(row.principal, null);
     },
     logout(secret) {

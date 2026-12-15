@@ -125,6 +125,29 @@ function recommendation(post, viewer) {
     caution: failed || partial ? 'mixed' : null,
   };
 }
+// A question author's report is a case study, not independent verification.
+function solvedCase(posts) {
+  const post = posts.find(
+    (p) =>
+      p.kind !== 'guide' && p.status === 'solved' && p.result && p.result.text !== '삭제된 글입니다.',
+  );
+  if (!post) return null;
+  const answer = post.answer?.text === '삭제된 글입니다.' ? null : post.answer;
+  const item = answer || post.result;
+  return {
+    threadId: post.id,
+    messageId: item.id,
+    authorReported: true,
+    goal: post.goal || post.text,
+    blocker: post.blocker,
+    answer: answer?.text ?? null,
+    outcome: post.result.text,
+    source: item.source || post.result.source || null,
+    nextStep: item.nextStep || post.result.nextStep || null,
+    trials: item.trials,
+    caution: !eligible(item) ? 'failed' : item.trials.partial || item.trials.failed ? 'mixed' : null,
+  };
+}
 export function makeBrief({ query, blocker }, posts, profiles, viewer, routing = {}) {
   const context = [query, blocker].filter(Boolean).join(' ');
   const helpers = profiles
@@ -137,6 +160,7 @@ export function makeBrief({ query, blocker }, posts, profiles, viewer, routing =
     .filter((m) => m.topics.length)
     .sort((a, b) => b.topics.length - a.topics.length || a.name.localeCompare(b.name))
     .slice(0, 3);
+  const solution = solvedCase(posts);
   const selected = posts.map((p) => recommendation(p, viewer)).find(Boolean);
   const path = route('resolve', { request: context }, routing.history?.() ?? {}, routing.catalog?.())
     .routes[0];
@@ -152,6 +176,7 @@ export function makeBrief({ query, blocker }, posts, profiles, viewer, routing =
     matchedReply: p.match?.id ?? null,
   }));
   return {
+    solution,
     action: selected ?? null,
     playbook: playbook
       ? {
@@ -169,11 +194,13 @@ export function makeBrief({ query, blocker }, posts, profiles, viewer, routing =
     similarQuestion: unresolved?.id ?? null,
     next: selected
       ? 'review_action'
-      : path
-        ? 'review_service'
-        : unresolved
-          ? 'read_question'
-          : 'ask_peers',
+      : solution
+        ? 'review_solution'
+        : path
+          ? 'review_service'
+          : unresolved
+            ? 'read_question'
+            : 'ask_peers',
     draft: {
       topic: 'ask',
       goal: query.slice(0, 250),

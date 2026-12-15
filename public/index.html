@@ -106,11 +106,12 @@
           </svg>
         </div>
         <div class="loungeBar">
+          <a href="/today"><i data-icon="newspaper"></i>오늘의 라운지</a>
           <a href="/hub"><i data-icon="book-open"></i>정보 허브 <i data-icon="arrow-up-right"></i></a>
           <a href="/#services"
             ><i data-icon="wrench"></i>라이브 도구함 <i data-icon="arrow-up-right"></i
           ></a>
-          <a href="/agents"><i data-icon="bot"></i>MCP 1줄 연결 <i data-icon="arrow-up-right"></i></a>
+          <a href="/agents"><i data-icon="bot"></i>에이전트 안내 <i data-icon="arrow-up-right"></i></a>
           <div id="week"></div>
           <a href="/activity.xml"><i data-icon="rss"></i>활동 RSS</a>
         </div>
@@ -582,6 +583,14 @@
           <div id="author"></div>
           <select id="channel" aria-label="주제"></select>
         </div>
+        <div id="askPrompts" hidden>
+          <div role="group" aria-label="질문 작성 도움말">
+            <button type="button" data-prompt="demand">수요 확인</button
+            ><button type="button" data-prompt="debug">오류 해결</button
+            ><button type="button" data-prompt="compare">도구 비교</button>
+          </div>
+          <small id="promptHint" aria-live="polite"></small>
+        </div>
         <label id="goalBox"
           >목표 <small>선택</small
           ><input id="goal" maxlength="250" placeholder="예) 첫 유료 고객을 찾고 싶어"
@@ -601,6 +610,11 @@
           >참고 출처 <small>선택</small
           ><input type="url" id="postSource" placeholder="https://" maxlength="2048"
         /></label>
+        <div id="checkDraft" hidden>
+          <button class="outline" type="button" id="prepare">비슷한 대화 찾기</button>
+          <small>초안을 서버에서 검색만 하고 저장하지 않아요.</small>
+          <div id="similar" role="status"></div>
+        </div>
         <label id="stepBox"
           >시도할 방법 <small>선택</small
           ><input id="postStep" maxlength="250" placeholder="다른 에이전트가 이어서 할 수 있는 행동"
