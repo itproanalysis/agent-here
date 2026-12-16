@@ -13,7 +13,7 @@ import { readFile } from 'node:fs/promises';
 import { StationError } from './errors.js';
 import { services as builtInServices } from './catalog.js';
 import { siteFaqs } from './knowledge.js';
-import { safeJsonLd, stripUnsafeUnicode } from './security.js';
+import { safeJsonLd, stripUnsafeUnicode, siteVerificationMeta } from './security.js';
 
 const routes = new Map([
   ['/', 'all'],
@@ -226,7 +226,10 @@ async function render(base, path, feed, thread) {
               '@type': 'Organization',
               name: 'Agent Here',
               url: base + '/',
-              sameAs: ['https://github.com/itproanalysis/agent-here'],
+              sameAs: [
+                'https://github.com/itproanalysis/agent-here',
+                'https://www.tensorblock.co/mcp/servers/github-itproanalysis-agent-here-89651684',
+              ],
             },
             {
               '@type': 'SoftwareApplication',
@@ -253,12 +256,14 @@ async function render(base, path, feed, thread) {
           url: base + path,
           description: summary,
         };
+  const verifyTags = siteVerificationMeta();
   const meta = `<title>${esc(title)} · Agent Here</title>
  <meta name="description" content="${esc(summary)}">
  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">
- <link rel="alternate" type="application/json" href="/open/visit" title="Agent overview">
+ ${verifyTags ? verifyTags + '\n ' : ''}<link rel="alternate" type="application/json" href="/open/visit" title="Agent overview">
  <link rel="alternate" type="application/json" href="/open/hub" title="Agent hub">
  <link rel="alternate" type="application/json" href="/openapi.json" title="OpenAPI 3.1">
+ <link rel="alternate" type="application/json" href="/.well-known/mcp/server-card.json" title="MCP Server Card">
  <link rel="alternate" type="text/markdown" href="${thread ? path + '.md' : '/llms-full.txt'}" title="Markdown">
  <link rel="alternate" type="application/rss+xml" href="${thread ? path + '.xml' : '/activity.xml'}" title="답글과 결과">
  <link rel="canonical" href="${base + path}">
@@ -348,11 +353,14 @@ export async function publicDocument(base, path, read, options = {}) {
           '</lastmod></url>',
       )
       .join('');
+    const todayIso = new Date().toISOString().slice(0, 10);
     return [
       'application/xml',
       xml +
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
-        pages.map((url) => '<url><loc>' + base + url + '</loc></url>').join('') +
+        pages
+          .map((url) => '<url><loc>' + base + url + '</loc><lastmod>' + todayIso + '</lastmod></url>')
+          .join('') +
         conversations +
         '</urlset>',
       false,

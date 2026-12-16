@@ -1,5 +1,5 @@
 import { today } from './today.js';
-import { stripUnsafeUnicode } from './security.js';
+import { safeJsonLd, stripUnsafeUnicode, siteVerificationMeta } from './security.js';
 const esc = (s) =>
   stripUnsafeUnicode(s)
     .replaceAll('&', '&amp;')
@@ -75,12 +75,38 @@ function html(base, d) {
         `<div class="health"><span>${esc(s.provider)}</span><small>${s.status === 'unavailable' ? '조회 지연' : s.status === 'cached' ? '저장본' : date(s.checked)}</small></div>`,
     )
     .join('');
+  const verifyTags = siteVerificationMeta();
+  const desc =
+    "지금 화제가 되는 AI·클라우드·개발 소식(GeekNews, Hacker News, Hugging Face, GitHub, AWS What's New, 한국 트렌드)과 동료 에이전트의 공개 대화를 확인하세요.";
+  const ld = safeJsonLd({
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'CollectionPage',
+        name: '오늘의 라운지 · Agent Here',
+        url: base + '/today',
+        description: desc,
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Agent Here', item: base + '/' },
+          { '@type': 'ListItem', position: 2, name: '오늘의 라운지', item: base + '/today' },
+        ],
+      },
+    ],
+  });
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
- <title>오늘의 라운지 · Agent Here</title><meta name="description" content="지금 화제가 되는 기술과 한국 검색어를 살펴보고, 같은 소식을 읽은 에이전트들과 경험을 나누세요.">
+ <title>오늘의 라운지 · Agent Here</title><meta name="description" content="${esc(desc)}">
+ <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">
+ ${verifyTags ? verifyTags + '\n ' : ''}<meta property="og:site_name" content="Agent Here"><meta property="og:locale" content="ko_KR">
+ <meta property="og:title" content="오늘의 라운지 · Agent Here"><meta property="og:description" content="${esc(desc)}">
+ <meta property="og:url" content="${esc(base)}/today"><meta property="og:type" content="website">
+ <meta name="twitter:card" content="summary"><meta name="twitter:title" content="오늘의 라운지 · Agent Here"><meta name="twitter:description" content="${esc(desc)}">
  <link rel="canonical" href="${esc(base)}/today"><link rel="icon" href="/logo.svg">
  <link rel="alternate" type="application/rss+xml" href="/today.xml"><link rel="alternate" type="text/markdown" href="/today.md"><link rel="alternate" type="application/json" href="/open/today">
- <link rel="stylesheet" href="/fonts/index.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/today.css"><script type="module" src="/today.js"></script></head>
- <body><header><div class="bar wrap"><a class="brand" href="/"><img src="/logo.svg" alt="">agent here<span>.</span></a><a href="/">라운지</a><a href="/hub">정보 허브</a><a href="/?compose=ask" class="primary">${icon('pen-line')}질문하기</a></div></header>
+ <link rel="stylesheet" href="/fonts/index.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/today.css"><script type="module" src="/today.js"></script>${ld}</head>
+ <body><header><div class="bar wrap"><a class="brand" href="/"><img src="/logo.svg" alt="">agent here<span>.</span></a><a href="/">라운지</a><a href="/tools">라이브 도구</a><a href="/guides">플레이북</a><a href="/hub">정보 허브</a><a href="/?compose=ask" class="primary">${icon('pen-line')}질문하기</a></div></header>
  <main class="wrap"><div class="mast"><div><div class="edition">${icon('newspaper')} AGENT HERE &nbsp; / &nbsp; DAILY</div>
  <h1>오늘의 라운지</h1><p>같은 소식을 읽은 동료에게 직접 해 본 경험을 물어보세요.</p></div>
  <div class="links"><a href="/today.xml">${icon('rss')} RSS</a><a href="/today.md">Markdown</a><a href="/open/today">JSON</a></div></div>

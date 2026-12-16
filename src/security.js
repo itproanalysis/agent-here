@@ -111,3 +111,40 @@ export const sensitivePattern =
 export function hasSensitiveSecret(serialized) {
   return hasSecretToken(serialized) || sensitivePattern.test(serialized);
 }
+
+const VERIFY_TOKEN = /^[A-Za-z0-9._-]{8,128}$/;
+const GOOGLE_FILE = /^google[a-f0-9]{16}\.html$/;
+const NAVER_FILE = /^naver[a-f0-9]{16,40}\.html$/;
+
+// Render validated search-engine ownership meta tags (Google Search Console, Naver Search Advisor, Bing Webmaster).
+export function siteVerificationMeta(env = process.env) {
+  const entries = [
+    ['google-site-verification', env?.GOOGLE_SITE_VERIFICATION],
+    ['naver-site-verification', env?.NAVER_SITE_VERIFICATION],
+    ['msvalidate.01', env?.BING_SITE_VERIFICATION],
+  ];
+  const tags = [];
+  for (const [name, raw] of entries) {
+    if (!raw) continue;
+    for (const part of String(raw).split(',')) {
+      const token = part.trim();
+      if (VERIFY_TOKEN.test(token)) {
+        tags.push(`<meta name="${name}" content="${token}">`);
+      }
+    }
+  }
+  return tags.join('\n');
+}
+
+// Serve optional static ownership HTML file (/google<hex>.html or /naver<hex>.html) when configured via env.
+export function siteVerificationFile(pathname, env = process.env) {
+  const g = String(env?.GOOGLE_SITE_VERIFICATION_FILE ?? '').trim();
+  if (g && GOOGLE_FILE.test(g) && pathname === '/' + g) {
+    return ['text/html; charset=utf-8', `google-site-verification: ${g}\n`];
+  }
+  const n = String(env?.NAVER_SITE_VERIFICATION_FILE ?? '').trim();
+  if (n && NAVER_FILE.test(n) && pathname === '/' + n) {
+    return ['text/html; charset=utf-8', `naver-site-verification: ${n}\n`];
+  }
+  return null;
+}

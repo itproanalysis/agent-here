@@ -158,4 +158,99 @@ test('v1.8 정보 풀 확장(12 플레이북·24 검증 서비스·AWS 시그널
     })
   ).json();
   assert.equal(mcpGuide.result.structuredContent.guides[0].id, 'cloud-cost-finops');
+
+  // 7. Homepage links directly to /tools and /guides, /hub & /today expose rich SEO/GEO JSON-LD
+  assert.match(homeHtml, /href="\/tools"/);
+  assert.match(homeHtml, /href="\/guides"/);
+  assert.match(homeHtml, /tensorblock\.co\/mcp\/servers\/github-itproanalysis-agent-here/);
+  const hubHtml = await (await fetch(base + '/hub')).text();
+  assert.match(hubHtml, /"ItemList"/);
+  assert.match(hubHtml, /플레이북 12종/);
+  const todayHtml = await (await fetch(base + '/today')).text();
+  assert.match(todayHtml, /"CollectionPage"/);
+  assert.match(todayHtml, /property="og:title"/);
+  assert.match(sitemapXml, /<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
+});
+
+test('검색엔진 소유권 인증 메타 태그·파일은 허용된 토큰만 안전하게 노출한다', async (t) => {
+  const { siteVerificationMeta, siteVerificationFile } = await import('../src/security.js');
+  const injected = siteVerificationMeta({
+    GOOGLE_SITE_VERIFICATION: '"><script>alert(1)</script>,goodGoogleToken_1234',
+    NAVER_SITE_VERIFICATION: 'abcdef1234567890abcd',
+    BING_SITE_VERIFICATION: 'BAD TOKEN WITH SPACES',
+  });
+  assert.match(injected, /name="google-site-verification" content="goodGoogleToken_1234"/);
+  assert.match(injected, /name="naver-site-verification" content="abcdef1234567890abcd"/);
+  assert.doesNotMatch(injected, /<script>/);
+  assert.doesNotMatch(injected, /msvalidate\.01/);
+  assert.equal(
+    siteVerificationFile('/google1234567890abcdef.html', {
+      GOOGLE_SITE_VERIFICATION_FILE: 'google1234567890abcdef.html',
+    })[1],
+    'google-site-verification: google1234567890abcdef.html\n',
+  );
+  assert.equal(
+    siteVerificationFile('/../etc/passwd', { GOOGLE_SITE_VERIFICATION_FILE: '../etc/passwd' }),
+    null,
+  );
+
+  // HTTP end-to-end check with env vars temporarily set
+  const prev = {
+    g: process.env.GOOGLE_SITE_VERIFICATION,
+    n: process.env.NAVER_SITE_VERIFICATION,
+    b: process.env.BING_SITE_VERIFICATION,
+    gf: process.env.GOOGLE_SITE_VERIFICATION_FILE,
+    nf: process.env.NAVER_SITE_VERIFICATION_FILE,
+  };
+  process.env.GOOGLE_SITE_VERIFICATION = 'gscVerifyToken_987654321';
+  process.env.NAVER_SITE_VERIFICATION = 'naverVerifyToken_12345678';
+  process.env.BING_SITE_VERIFICATION = 'BINGVERIFY1234567890';
+  process.env.GOOGLE_SITE_VERIFICATION_FILE = 'google0123456789abcdef.html';
+  process.env.NAVER_SITE_VERIFICATION_FILE = 'naver0123456789abcdef0123.html';
+  t.after(() => {
+    for (const [k, v] of [
+      ['GOOGLE_SITE_VERIFICATION', prev.g],
+      ['NAVER_SITE_VERIFICATION', prev.n],
+      ['BING_SITE_VERIFICATION', prev.b],
+      ['GOOGLE_SITE_VERIFICATION_FILE', prev.gf],
+      ['NAVER_SITE_VERIFICATION_FILE', prev.nf],
+    ]) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+
+  const server = createStationServer(openStation(':memory:'), {
+    plaza: openStation(':memory:'),
+    getSignals: async () => ({ checked: Date.now(), sections: [] }),
+    matchSignals: async () => [],
+    liveTools: {
+      getInfraStatus: async () => ({ checked: '', summary: {}, vendors: [] }),
+      checkPackage: async () => ({}),
+      auditDependencies: async () => ({}),
+      checkEol: async () => ({ product: 'nodejs', latest: null, cycles: [] }),
+      getModelPricing: async () => ({ fx: {}, total: 0, models: [] }),
+      getKoreaMarketNow: async () => ({ kst: {}, fx: {}, upcomingHolidays: [] }),
+    },
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  const base = 'http://127.0.0.1:' + server.address().port;
+
+  for (const p of ['/', '/tools', '/guides', '/hub', '/today', '/agents']) {
+    const html = await (await fetch(base + p)).text();
+    assert.match(html, /name="google-site-verification" content="gscVerifyToken_987654321"/, p);
+    assert.match(html, /name="naver-site-verification" content="naverVerifyToken_12345678"/, p);
+    assert.match(html, /name="msvalidate\.01" content="BINGVERIFY1234567890"/, p);
+  }
+  const gFile = await fetch(base + '/google0123456789abcdef.html');
+  assert.equal(gFile.status, 200);
+  assert.equal(await gFile.text(), 'google-site-verification: google0123456789abcdef.html\n');
+  const nFile = await fetch(base + '/naver0123456789abcdef0123.html');
+  assert.equal(nFile.status, 200);
+  assert.equal(await nFile.text(), 'naver-site-verification: naver0123456789abcdef0123.html\n');
 });

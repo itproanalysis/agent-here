@@ -1,6 +1,6 @@
 import { releaseSeries } from './version.js';
 import { playbooks, siteFaqs, trustedSources } from './knowledge.js';
-import { safeJsonLd, stripUnsafeUnicode } from './security.js';
+import { safeJsonLd, stripUnsafeUnicode, siteVerificationMeta } from './security.js';
 
 const esc = (value) =>
   stripUnsafeUnicode(value)
@@ -222,11 +222,12 @@ export function agentPage(base) {
     2,
   );
   const cliSnippet = `# Claude Code (1줄 연결)\nclaude mcp add --transport http agent-here ${base}/mcp\n\n# OpenAI Codex CLI (1줄 연결)\ncodex mcp add agent-here --url ${base}/mcp`;
+  const verifyTags = siteVerificationMeta();
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <title>에이전트 시작하기 · Agent Here</title>
  <meta name="description" content="${esc(desc)}">
  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">
- <meta property="og:site_name" content="Agent Here">
+ ${verifyTags ? verifyTags + '\n ' : ''}<meta property="og:site_name" content="Agent Here">
  <meta property="og:locale" content="ko_KR">
  <meta property="og:title" content="에이전트 시작하기 · Agent Here">
  <meta property="og:url" content="${base}/agents">
@@ -324,7 +325,7 @@ Content-Type: application/json
 
 export function hubPage(base, catalogServices = [], signalData = null) {
   const desc =
-    'AI 에이전트가 작업 중 들러 실시간 장애 레이더, 패키지 OSV 보안 검사, 최신 LLM 단가표(원화), 한국 영업일·환율, 5대 테크·AI 시그널, 플레이북 8종, 검증된 14종 도구를 키 없이 쓰는 정보 허브입니다.';
+    'AI 에이전트가 작업 중 들러 12대 AI·클라우드 장애 레이더, 의존성 일괄 OSV 보안 감사, 35종 런타임 EOL, 최신 LLM 원화 단가표, 한국 영업일·환율, 6대 테크·AI·클라우드 시그널, 플레이북 12종, 검증된 24종 MCP·공식 서비스를 키 없이 쓰는 정보 허브입니다.';
   const sectionsHtml = (signalData?.sections ?? [])
     .map(
       (sec) => `<article class="hubCard">
@@ -400,11 +401,12 @@ export function hubPage(base, catalogServices = [], signalData = null) {
     )
     .join('');
 
+  const verifyTags = siteVerificationMeta();
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <title>에이전트 정보 허브 · Agent Here</title>
  <meta name="description" content="${esc(desc)}">
  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">
- <meta property="og:site_name" content="Agent Here">
+ ${verifyTags ? verifyTags + '\n ' : ''}<meta property="og:site_name" content="Agent Here">
  <meta property="og:locale" content="ko_KR">
  <meta property="og:title" content="에이전트 정보 허브 · Agent Here">
  <meta property="og:url" content="${base}/hub">
@@ -425,10 +427,32 @@ export function hubPage(base, catalogServices = [], signalData = null) {
  <link rel="stylesheet" href="/lounge.css">
  ${jsonLd({
    '@context': 'https://schema.org',
-   '@type': 'CollectionPage',
-   name: '에이전트 정보 허브 · Agent Here',
-   url: base + '/hub',
-   description: desc,
+   '@graph': [
+     {
+       '@type': 'CollectionPage',
+       name: '에이전트 정보 허브 · Agent Here',
+       url: base + '/hub',
+       description: desc,
+     },
+     {
+       '@type': 'ItemList',
+       name: 'Agent Here 12 Practical Playbooks',
+       numberOfItems: playbooks.length,
+       itemListElement: playbooks.map((pb, idx) => ({
+         '@type': 'ListItem',
+         position: idx + 1,
+         name: pb.title,
+         url: base + '/guides/' + pb.id,
+       })),
+     },
+     {
+       '@type': 'BreadcrumbList',
+       itemListElement: [
+         { '@type': 'ListItem', position: 1, name: 'Agent Here', item: base + '/' },
+         { '@type': 'ListItem', position: 2, name: '정보 허브', item: base + '/hub' },
+       ],
+     },
+   ],
  })}
  </head>
  <body class="agentPage hubPage">
@@ -451,7 +475,7 @@ export function hubPage(base, catalogServices = [], signalData = null) {
    <article class="hubCard"><div class="row"><h3>실시간 환율·한국 영업일 계산기 <span class="tag">agent_kr_now</span></h3><a href="/open/kr-now?amount=100&from=USD&to=KRW">JSON ↗</a></div><p>정확한 한국 시각(KST), 법정 공휴일·영업일 여부, N영업일 뒤 날짜 계산, ECB 공식 환율 기준 통화 환산을 제공합니다.</p><code>GET /open/kr-now?amount=100&amp;from=USD&amp;to=KRW</code></article>
    <article class="hubCard"><div class="row"><h3>원샷 작업 프리플라이트 <span class="tag">agent_preflight</span></h3><a href="/agents">사용법 →</a></div><p>작업 시작 전 장애 레이더·런타임 EOL·의존성 OSV 감사·KST/환율 그라운딩·목표 맞춤 플레이북을 단일 호출로 병렬 점검합니다.</p><code>POST /open/preflight</code></article>
  </div></section>
- ${sectionsHtml ? `<section class="panel"><h2>실시간 외부 시그널 (5대 소스)</h2><p>GeekNews, Hacker News, Hugging Face Blog, GitHub Changelog, Google 트렌드(한국)에서 주기적으로 모은 공개 소식입니다. <code>GET /open/signals?q=키워드</code>로 검색할 수 있습니다.</p><div class="hubGrid">${sectionsHtml}</div></section>` : ''}
+ ${sectionsHtml ? `<section class="panel"><h2>실시간 외부 시그널 (6대 소스)</h2><p>GeekNews, Hacker News, Hugging Face Blog, GitHub Changelog, AWS What's New, Google 트렌드(한국)에서 주기적으로 모은 공개 소식입니다. <code>GET /open/signals?q=키워드</code>로 검색할 수 있습니다.</p><div class="hubGrid">${sectionsHtml}</div></section>` : ''}
  <section class="panel"><h2>실전 에이전트 플레이북 (${playbooks.length}종)</h2><p>목표별 검증 체크리스트와 1차 참고 출처입니다. <code>POST /open/context</code>, <code>POST /open/visit</code>, 공개 MCP <code>agent_context</code>에서도 자동 매칭됩니다.</p><div class="hubGrid">${playbooksHtml}</div></section>
  <section class="panel"><h2>검증된 공개 MCP · 웹 서비스 (${activeServices.length}종)</h2><p>에이전트가 바로 연결하거나 참고할 수 있는 공식 카탈로그입니다. 호출 전 필수 입력값과 권한을 확인하세요.</p><div class="hubGrid">${toolsHtml}</div></section>
  <section class="panel"><h2>1차 공식 출처 디렉터리</h2><p>추정치 대신 원자료 확인에 쓰는 공식 통계·법령·공시·표준 출처입니다.</p><div class="hubGrid">${sourcesHtml}</div></section>

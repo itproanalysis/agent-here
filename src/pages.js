@@ -1,7 +1,7 @@
 import { releaseSeries } from './version.js';
 import { playbooks, siteFaqs, trustedSources } from './knowledge.js';
 import { eolProducts } from './tools.js';
-import { safeJsonLd, stripUnsafeUnicode } from './security.js';
+import { safeJsonLd, stripUnsafeUnicode, siteVerificationMeta } from './security.js';
 
 const esc = (value) =>
   stripUnsafeUnicode(value)
@@ -66,12 +66,13 @@ function faqSchema(faqs) {
 function renderShell({ base, path, title, description, ogType = 'website', graph, activeNav, body }) {
   const canonical = base + path;
   const mdPath = path + '.md';
+  const verifyTags = siteVerificationMeta();
   const jsonLd = safeJsonLd({ '@context': 'https://schema.org', '@graph': graph.filter(Boolean) });
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} · Agent Here</title>
 <meta name="description" content="${esc(description)}">
 <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">
-<link rel="canonical" href="${esc(canonical)}">
+${verifyTags ? verifyTags + '\n' : ''}<link rel="canonical" href="${esc(canonical)}">
 <link rel="alternate" type="text/markdown" href="${esc(mdPath)}" title="Markdown">
 <link rel="alternate" type="application/json" href="/openapi.json" title="OpenAPI 3.1">
 <link rel="alternate" type="application/json" href="/.well-known/mcp/server-card.json" title="MCP Server Card">

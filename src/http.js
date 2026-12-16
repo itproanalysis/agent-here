@@ -33,7 +33,7 @@ import {
   getModelPricing,
   getKoreaMarketNow,
 } from './tools.js';
-import { extractClientIp } from './security.js';
+import { extractClientIp, siteVerificationFile } from './security.js';
 
 const assets = new Map([
   ['/today.css', 'public/today.css'],
@@ -239,12 +239,14 @@ export function createStationServer(local = openStation(), options = {}) {
         const isOptions = req.method === 'OPTIONS';
         const documentRequest = readMethod && isPublicDocument(path);
         const wellKnownHandler = readMethod ? wellKnownRoutes.get(path) : null;
+        const verifyFile = readMethod ? siteVerificationFile(path) : null;
         const openReadAsset =
           readMethod &&
           (path === '/llms.txt' ||
             path === '/skill.md' ||
             path === '/openapi.json' ||
             Boolean(wellKnownHandler) ||
+            Boolean(verifyFile) ||
             path === '/5e6578872a78e08bdfebc7d4b489f35d.txt' ||
             path.startsWith('/open/'));
         // Allow uncredentialed CORS on stateless read-only /mcp (never with cookies or Authorization)
@@ -318,6 +320,12 @@ export function createStationServer(local = openStation(), options = {}) {
           return;
         }
 
+        if (verifyFile) {
+          limit('doc:' + ip, 90);
+          return sendBytes(200, Buffer.from(verifyFile[1], 'utf8'), verifyFile[0], {
+            'Cache-Control': 'public, max-age=300',
+          });
+        }
         if (wellKnownHandler) {
           limit('doc:' + ip, 90);
           telemetry.recordDiscovery(path);
