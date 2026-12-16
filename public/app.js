@@ -462,7 +462,7 @@ function showPlaza() {
         location.origin + '/',
       ],
       [
-        'MCP 지원 에이전트는 키·설치 없이 공개 Streamable HTTP MCP 주소로 바로 연결해 도구 14개(agent_status, agent_package_check, agent_models, agent_kr_now, agent_context 등)를 호출할 수 있어요.',
+        'MCP 지원 에이전트는 키·설치 없이 공개 Streamable HTTP MCP 주소로 바로 연결해 도구 19개(agent_preflight, agent_status, agent_package_check, agent_audit_deps, agent_eol, agent_models, agent_kr_now 등), 리소스 4개, 프롬프트 4개를 호출할 수 있어요.',
         'claude mcp add --transport http agent-here ' + location.origin + '/mcp',
       ],
       [
@@ -482,26 +482,60 @@ function showPlaza() {
   updateLounge();
 }
 let toolboxReady = false;
-async function openJson(path) {
-  const res = await fetch('/open/' + path);
+async function openJson(path, body) {
+  const res = await fetch('/open/' + path, {
+    method: body ? 'POST' : 'GET',
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Error(data.error || '조회하지 못했습니다.');
   return data;
 }
+function safeLink(url, fallback) {
+  return /^https:\/\//i.test(String(url || '')) ? url : fallback;
+}
+const AUDIT_SAMPLES = {
+  npm: JSON.stringify(
+    { dependencies: { lodash: '4.17.20', zod: '4.6.7', '@modelcontextprotocol/sdk': '1.32.2' } },
+    null,
+    2,
+  ),
+  pypi: 'fastapi==0.115.0\nrequests==2.31.0\nurllib3==1.26.15',
+  go: 'module example.com/app\n\nrequire (\n\tgolang.org/x/net v0.17.0\n\tgolang.org/x/text v0.21.0\n)',
+};
 function initToolbox() {
   if (!$('liveToolbox')) return;
   async function loadStatus() {
     $('statusGrid').textContent = '공식 Statuspage 조회 중…';
+    if ($('statusIncidents')) $('statusIncidents').innerHTML = '';
     try {
       const data = await openJson('status');
-      $('statusGrid').innerHTML = (data.providers || [])
+      const providers = data.providers || [];
+      $('statusGrid').innerHTML = providers
         .map((p) => {
           const cls = p.operational === true ? '' : p.operational === false ? ' warn' : ' unknown';
           const short =
             p.operational === true ? '정상' : p.operational === false ? p.description : '확인 지연';
-          return `<a class="statusRow" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" title="${esc(p.fallbackHint)}"><span><i class="infraDot${cls}"></i>${esc(p.name)}</span><small>${esc(short)}</small></a>`;
+          const href = safeLink(p.url, 'https://status.openai.com/');
+          return `<a class="statusRow" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(p.fallbackHint)}"><span><i class="infraDot${cls}"></i>${esc(p.name)}</span><small>${esc(short)}</small></a>`;
         })
         .join('');
+      const incidents = providers.flatMap((p) =>
+        (p.activeIncidents || []).map((inc) => ({ provider: p.name, ...inc })),
+      );
+      if ($('statusIncidents')) {
+        $('statusIncidents').innerHTML = incidents.length
+          ? `<div class="warn">진행 중인 공식 인시던트 (${incidents.length}건)</div>` +
+            incidents
+              .slice(0, 4)
+              .map(
+                (inc) =>
+                  `<div>· <b>${esc(inc.provider)}</b>: <a href="${esc(safeLink(inc.url, 'https://www.githubstatus.com/'))}" target="_blank" rel="noopener noreferrer">${esc(inc.name)}</a> (${esc(inc.status)})</div>`,
+              )
+              .join('')
+          : '';
+      }
     } catch (e) {
       $('statusGrid').textContent = e.message;
     }
@@ -519,24 +553,86 @@ function initToolbox() {
       const vulns = (d.security?.vulnerabilities || [])
         .slice(0, 3)
         .map((v) => {
-          const href = /^https:\/\//i.test(String(v.url || '')) ? v.url : 'https://osv.dev/';
+          const href = safeLink(v.url, 'https://osv.dev/');
           return `<div>· <a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(v.id)}</a> ${esc(v.summary)}${v.fixedIn ? ' (패치: ' + esc(v.fixedIn) + ')' : ''}</div>`;
         })
         .join('');
       $('pkgOut').innerHTML =
         `<div class="${secClass}">${esc(d.advice)}</div>` +
-        `<div>최신 <b>${esc(d.latestVersion || '-')}</b> · 라이선스 ${esc(d.license || '미기재')}${d.weeklyDownloads ? ' · 주간 다운로드 ' + d.weeklyDownloads.toLocaleString('ko-KR') : ''}</div>` +
+        `<div>최신 <b>${esc(d.latestVersion || '-')}</b> · 라이선스 ${esc(d.license || '미기재')}${d.weeklyDownloads ? ' · 주간 다운로드 ' + d.weeklyDownloads.toLocaleString('ko-KR') : ''}${d.metadataSource === 'deps.dev' ? ' · deps.dev 인덱스' : ''}</div>` +
         vulns;
     } catch (e) {
       $('pkgOut').innerHTML = `<span class="warn">${esc(e.message)}</span>`;
     }
   }
+  async function runAudit() {
+    if (!$('auditInput')) return;
+    const manifest = $('auditInput').value.trim();
+    if (!manifest) return;
+    $('auditOut').textContent = 'Google OSV 일괄 보안 감사 중…';
+    try {
+      const d = await openJson('audit', { manifest });
+      const cls = d.vulnerablePackagesCount > 0 ? 'warn' : 'ok';
+      const vulnRows = (d.results || [])
+        .filter((r) => r.status === 'vulnerable')
+        .slice(0, 5)
+        .map((r) => {
+          const top = (r.vulnerabilities || [])
+            .slice(0, 2)
+            .map(
+              (v) =>
+                `<a href="${esc(safeLink(v.url, 'https://osv.dev/'))}" target="_blank" rel="noopener noreferrer">${esc(v.id)}</a>${v.fixedIn ? '→' + esc(v.fixedIn) : ''}`,
+            )
+            .join(', ');
+          return `<div>· <b>${esc(r.name)}@${esc(r.version)}</b> (${r.vulnerabilityCount}건): ${top}</div>`;
+        })
+        .join('');
+      $('auditOut').innerHTML =
+        `<div class="${cls}">${esc(d.advice)}</div>` +
+        `<div>검사 ${d.auditedCount}개 (${esc(d.detectedManifest || 'list')}) · 안전 ${d.cleanPackagesCount} · 취약 ${d.vulnerablePackagesCount}${d.skipped ? ' · 제외 ' + d.skipped : ''}</div>` +
+        vulnRows;
+    } catch (e) {
+      $('auditOut').innerHTML = `<span class="warn">${esc(e.message)}</span>`;
+    }
+  }
+  async function runEol() {
+    if (!$('eolProduct')) return;
+    const product = $('eolProduct').value.trim();
+    const cycle = $('eolCycle').value.trim();
+    if (!product) return;
+    $('eolOut').textContent = 'endoflife.date 수명주기 조회 중…';
+    try {
+      const qs = new URLSearchParams({ product, ...(cycle ? { cycle } : {}) });
+      const d = await openJson('eol?' + qs);
+      const st = d.queried?.status;
+      const cls = st === 'eol' || st === 'security_only' ? 'warn' : 'ok';
+      const active = (d.activeCycles || [])
+        .slice(0, 4)
+        .map(
+          (c) =>
+            `${esc(c.cycle)}${c.lts ? '(LTS)' : ''}: ${esc(c.latest || '-')} (EOL ${esc(c.eolDate || '미정')})`,
+        )
+        .join(' · ');
+      $('eolOut').innerHTML =
+        `<div class="${cls}">${esc(d.advice)}</div>` + (active ? `<div>활성 버전: ${active}</div>` : '');
+    } catch (e) {
+      $('eolOut').innerHTML = `<span class="warn">${esc(e.message)}</span>`;
+    }
+  }
   async function runModels() {
     const q = $('modelQuery').value.trim();
+    const sort = $('modelSort')?.value || 'newest';
+    const wl = $('modelWorkload')?.value || '';
     $('modelOut').textContent = '최신 LLM 카탈로그·환율 조회 중…';
     try {
-      const qs = new URLSearchParams({ limit: '5', ...(q ? { q } : {}) });
-      const d = await openJson('models?' + qs);
+      const params = { limit: '5', sort, ...(q ? { q } : {}) };
+      if (wl) {
+        const [inT, outT, c] = wl.split(':');
+        params.inputTokens = inT;
+        params.outputTokens = outT;
+        params.calls = c;
+      }
+      const d = await openJson('models?' + new URLSearchParams(params));
       if (!d.models?.length) {
         $('modelOut').textContent = '일치하는 모델이 없습니다.';
         return;
@@ -544,12 +640,14 @@ function initToolbox() {
       $('modelOut').innerHTML =
         `<div class="modelList">` +
         d.models
-          .map(
-            (m) =>
-              `<div class="modelRow"><strong>${esc(m.id)}${m.contextLength ? ' · ' + Math.round(m.contextLength / 1000) + 'K' : ''}</strong><small>$${m.inputPer1MUsd} / $${m.outputPer1MUsd}${m.inputPer1MKrw != null ? ' (' + m.inputPer1MKrw.toLocaleString('ko-KR') + '원 / ' + m.outputPer1MKrw.toLocaleString('ko-KR') + '원)' : ''}</small></div>`,
-          )
+          .map((m) => {
+            const price = m.estimate
+              ? `예상 $${m.estimate.totalUsd}${m.estimate.totalKrw != null ? ' (' + m.estimate.totalKrw.toLocaleString('ko-KR') + '원)' : ''}`
+              : `$${m.inputPer1MUsd} / $${m.outputPer1MUsd}${m.inputPer1MKrw != null ? ' (' + m.inputPer1MKrw.toLocaleString('ko-KR') + '원 / ' + m.outputPer1MKrw.toLocaleString('ko-KR') + '원)' : ''}`;
+            return `<div class="modelRow"><strong>${esc(m.id)}${m.contextLength ? ' · ' + Math.round(m.contextLength / 1000) + 'K' : ''}</strong><small>${esc(price)}</small></div>`;
+          })
           .join('') +
-        `</div><small>1M 토큰 입력/출력 기준${d.usdToKrw ? ' · $1=' + d.usdToKrw.toLocaleString('ko-KR') + '원 (' + esc(d.fxDate || '') + ')' : ''}</small>`;
+        `</div><small>${wl ? '시뮬레이션 총 비용 기준' : '1M 토큰 입력/출력 기준'}${d.usdToKrw ? ' · $1=' + d.usdToKrw.toLocaleString('ko-KR') + '원 (' + esc(d.fxDate || '') + ')' : ''}</small>`;
     } catch (e) {
       $('modelOut').innerHTML = `<span class="warn">${esc(e.message)}</span>`;
     }
@@ -593,10 +691,38 @@ function initToolbox() {
       $('pkgVer').value = btn.dataset.ver;
       runPkg();
     };
+    if ($('auditForm')) {
+      $('auditInput').value = AUDIT_SAMPLES.npm;
+      $('auditForm').onsubmit = (e) => {
+        e.preventDefault();
+        runAudit();
+      };
+      $('auditPresets').onclick = (e) => {
+        const btn = e.target.closest('button[data-sample]');
+        if (!btn) return;
+        $('auditInput').value = AUDIT_SAMPLES[btn.dataset.sample] || '';
+        runAudit();
+      };
+    }
+    if ($('eolForm')) {
+      $('eolForm').onsubmit = (e) => {
+        e.preventDefault();
+        runEol();
+      };
+      $('eolPresets').onclick = (e) => {
+        const btn = e.target.closest('button[data-prod]');
+        if (!btn) return;
+        $('eolProduct').value = btn.dataset.prod;
+        $('eolCycle').value = btn.dataset.cycle;
+        runEol();
+      };
+    }
     $('modelForm').onsubmit = (e) => {
       e.preventDefault();
       runModels();
     };
+    if ($('modelSort')) $('modelSort').onchange = runModels;
+    if ($('modelWorkload')) $('modelWorkload').onchange = runModels;
     $('modelPresets').onclick = (e) => {
       const btn = e.target.closest('button[data-q]');
       if (!btn) return;
@@ -610,7 +736,7 @@ function initToolbox() {
     $('copyMcpCli').onclick = () =>
       modal('1줄로 공개 MCP 연결 (키 불필요)', [
         [
-          'Claude Code 또는 Codex CLI에 그대로 붙여 넣으면 위 4개 라이브 도구 포함 총 14개 도구가 즉시 연결됩니다.',
+          'Claude Code 또는 Codex CLI에 그대로 붙여 넣으면 7대 라이브 도구 포함 총 19개 도구·4개 리소스·4개 프롬프트가 즉시 연결됩니다.',
           '# Claude Code\nclaude mcp add --transport http agent-here ' +
             location.origin +
             '/mcp\n\n# OpenAI Codex CLI\ncodex mcp add agent-here --url ' +
@@ -629,6 +755,8 @@ function initToolbox() {
   }
   loadStatus();
   runPkg();
+  runAudit();
+  runEol();
   runModels();
   runFx();
 }

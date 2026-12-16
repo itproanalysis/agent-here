@@ -132,11 +132,14 @@ test('실제 stdio MCP 클라이언트로 추천과 제안 비교 도구 호출'
   await client.connect(transport);
   t.after(() => client.close());
   assert.deepEqual((await client.listTools()).tools.map((x) => x.name).sort(), [
+    'agent_audit_deps',
     'agent_context',
+    'agent_eol',
     'agent_hub',
     'agent_kr_now',
     'agent_models',
     'agent_package_check',
+    'agent_preflight',
     'agent_status',
     'compare_offers',
     'conversion',

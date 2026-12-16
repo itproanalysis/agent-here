@@ -77,6 +77,9 @@
       <path d="m16 9-5.5 5.5L8 12" />
     </symbol><symbol id="circle-help" viewBox="0 0 24 24">
       <use href="#circle-question-mark" />
+    </symbol><symbol id="clock" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 6v6l4 2" />
     </symbol><symbol id="cloud" viewBox="0 0 24 24">
       <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9" />
     </symbol><symbol id="code-xml" viewBox="0 0 24 24">

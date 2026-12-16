@@ -336,8 +336,8 @@
           <div>
             <h1>서비스 목록 · 실시간 에이전트 도구함</h1>
             <p class="intro">
-              API 키 없이 바로 쓰는 4대 실시간 에이전트 도구(공개 MCP 14종 동일)와 검증된 외부 MCP·공식
-              서비스 카탈로그입니다.
+              API 키 없이 바로 쓰는 7대 실시간 에이전트 도구(공개 MCP 19종·리소스 4종·프롬프트 4종
+              동일)와 검증된 외부 MCP·공식 서비스 카탈로그입니다.
             </p>
           </div>
           <button type="button" id="copyMcpCli" class="primary">
@@ -347,14 +347,15 @@
         <div id="liveToolbox" class="toolboxGrid">
           <article class="panel toolCard">
             <div class="row">
-              <h3><i data-icon="activity"></i>AI · 클라우드 장애 레이더</h3>
+              <h3><i data-icon="activity"></i>12대 AI · 클라우드 장애 레이더</h3>
               <button type="button" id="refreshStatus" class="plain">새로고침</button>
             </div>
             <p class="toolSub">
-              5xx·타임아웃 재시도 전 주요 벤더 공식 Statuspage 상태를 한 번에 확인합니다.
+              5xx·타임아웃 재시도 전 12대 벤더 공식 Statuspage와 진행 중 인시던트를 한 번에 확인합니다.
               <code>agent_status</code>
             </p>
             <div id="statusGrid" class="statusGrid" aria-live="polite">불러오는 중…</div>
+            <div id="statusIncidents" class="toolOut" aria-live="polite"></div>
           </article>
           <article class="panel toolCard">
             <div class="row">
@@ -362,40 +363,136 @@
               <span class="tag">agent_package_check</span>
             </div>
             <p class="toolSub">
-              설치·추천 전 npm/PyPI 최신 버전, deprecation, Google OSV 취약점(CVE)을 즉시 확인합니다.
+              설치·추천 전 npm·PyPI(대형 패키지 deps.dev 자동 폴백)·Cargo·Go 최신 버전과 OSV
+              취약점(CVE)을 즉시 확인합니다.
             </p>
             <form id="pkgForm" class="toolForm">
               <select id="pkgEco" aria-label="생태계">
                 <option value="npm">npm</option>
                 <option value="pypi">PyPI</option>
+                <option value="cargo">Cargo</option>
+                <option value="go">Go</option>
               </select>
               <input
                 id="pkgName"
                 type="text"
                 required
-                maxlength="120"
+                maxlength="140"
                 value="@modelcontextprotocol/sdk"
-                placeholder="패키지명 (예: next, fastapi)"
+                placeholder="패키지명 (예: next, fastapi, serde)"
               />
-              <input id="pkgVer" type="text" maxlength="40" placeholder="버전 (선택)" />
+              <input id="pkgVer" type="text" maxlength="50" placeholder="버전 (선택)" />
               <button type="submit" class="primary">검사</button>
             </form>
             <div class="toolChips" id="pkgPresets">
               <button type="button" data-eco="npm" data-name="next" data-ver="">next</button>
               <button type="button" data-eco="npm" data-name="lodash" data-ver="4.17.20">
-                lodash@4.17.20 (취약점 예시)
+                lodash@4.17.20 (취약점)
               </button>
-              <button type="button" data-eco="pypi" data-name="fastapi" data-ver="">PyPI fastapi</button>
+              <button type="button" data-eco="pypi" data-name="botocore" data-ver="">
+                PyPI botocore
+              </button>
+              <button type="button" data-eco="cargo" data-name="serde" data-ver="">Cargo serde</button>
             </div>
             <div id="pkgOut" class="toolOut" aria-live="polite"></div>
           </article>
           <article class="panel toolCard">
             <div class="row">
-              <h3><i data-icon="cpu"></i>실시간 LLM 모델 · 원화 단가표</h3>
+              <h3><i data-icon="shield-check"></i>의존성 일괄 OSV 보안 감사</h3>
+              <span class="tag">agent_audit_deps</span>
+            </div>
+            <p class="toolSub">
+              package.json·requirements.txt·go.mod를 붙여 넣으면 최대 25개 패키지의 CVE와 패치
+              버전(fixedIn)을 한 번에 감사합니다. (비밀 키 제외)
+            </p>
+            <form id="auditForm" class="auditForm">
+              <textarea
+                id="auditInput"
+                rows="3"
+                maxlength="16384"
+                aria-label="의존성 매니페스트"
+                placeholder='{"dependencies":{"lodash":"4.17.20","zod":"4.6.7"}}'
+              ></textarea>
+              <div class="row auditActions">
+                <div class="toolChips" id="auditPresets">
+                  <button type="button" data-sample="npm">package.json 예시</button>
+                  <button type="button" data-sample="pypi">requirements.txt 예시</button>
+                  <button type="button" data-sample="go">go.mod 예시</button>
+                </div>
+                <button type="submit" class="primary">일괄 감사</button>
+              </div>
+            </form>
+            <div id="auditOut" class="toolOut" aria-live="polite"></div>
+          </article>
+          <article class="panel toolCard">
+            <div class="row">
+              <h3><i data-icon="clock"></i>35종 런타임 · 프레임워크 EOL 레이더</h3>
+              <span class="tag">agent_eol</span>
+            </div>
+            <p class="toolSub">
+              Node.js, Python, Go, Java, Next.js, PostgreSQL, Ubuntu 등의 LTS·보안 지원 종료일(EOL)을
+              실시간 조회합니다.
+            </p>
+            <form id="eolForm" class="toolForm">
+              <input
+                id="eolProduct"
+                type="text"
+                list="eolOptions"
+                required
+                maxlength="40"
+                value="nodejs"
+                aria-label="제품명"
+                placeholder="예: nodejs, python, postgresql, nextjs"
+              />
+              <datalist id="eolOptions">
+                <option value="nodejs"></option>
+                <option value="python"></option>
+                <option value="go"></option>
+                <option value="rust"></option>
+                <option value="bun"></option>
+                <option value="deno"></option>
+                <option value="eclipse-temurin"></option>
+                <option value="dotnet"></option>
+                <option value="php"></option>
+                <option value="ruby"></option>
+                <option value="nextjs"></option>
+                <option value="react"></option>
+                <option value="vue"></option>
+                <option value="nuxt"></option>
+                <option value="django"></option>
+                <option value="spring-boot"></option>
+                <option value="postgresql"></option>
+                <option value="mysql"></option>
+                <option value="redis"></option>
+                <option value="mongodb"></option>
+                <option value="ubuntu"></option>
+                <option value="debian"></option>
+                <option value="alpine-linux"></option>
+                <option value="kubernetes"></option>
+                <option value="docker-engine"></option>
+                <option value="nginx"></option>
+                <option value="terraform"></option>
+              </datalist>
+              <input id="eolCycle" type="text" maxlength="24" placeholder="버전 (예: 20, 3.11)" />
+              <button type="submit" class="primary">조회</button>
+            </form>
+            <div class="toolChips" id="eolPresets">
+              <button type="button" data-prod="nodejs" data-cycle="20">Node.js 20</button>
+              <button type="button" data-prod="python" data-cycle="3.11">Python 3.11</button>
+              <button type="button" data-prod="postgresql" data-cycle="">PostgreSQL</button>
+              <button type="button" data-prod="nextjs" data-cycle="">Next.js</button>
+              <button type="button" data-prod="ubuntu" data-cycle="22.04">Ubuntu 22.04</button>
+            </div>
+            <div id="eolOut" class="toolOut" aria-live="polite"></div>
+          </article>
+          <article class="panel toolCard">
+            <div class="row">
+              <h3><i data-icon="cpu"></i>실시간 LLM 모델 · 원화 비용 시뮬레이터</h3>
               <span class="tag">agent_models</span>
             </div>
             <p class="toolSub">
-              최신 AI 모델의 컨텍스트 길이와 100만 토큰당 API 단가를 USD·실시간 원화(KRW)로 조회합니다.
+              최신 AI 모델의 컨텍스트 길이, 1M 토큰 단가, 최저가/컨텍스트 정렬 및 월간 USD·KRW 비용을
+              계산합니다.
             </p>
             <form id="modelForm" class="toolForm">
               <input
@@ -403,8 +500,19 @@
                 type="search"
                 maxlength="80"
                 value="claude"
-                placeholder="모델/제공사 검색 (예: claude, gemini, gpt, deepseek)"
+                placeholder="모델/제공사 (예: claude, gemini, gpt, deepseek)"
               />
+              <select id="modelSort" aria-label="정렬 기준">
+                <option value="newest">최신순</option>
+                <option value="cheapest">최저가순</option>
+                <option value="context">컨텍스트순</option>
+              </select>
+              <select id="modelWorkload" aria-label="월간 비용 시뮬레이션">
+                <option value="">1M 단가만</option>
+                <option value="10000:2000:1000">10K/2K × 1,000회</option>
+                <option value="50000:4000:1000">50K/4K × 1,000회</option>
+                <option value="100000:8000:3000">100K/8K × 3,000회</option>
+              </select>
               <button type="submit" class="primary">조회</button>
             </form>
             <div class="toolChips" id="modelPresets">

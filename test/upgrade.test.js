@@ -243,15 +243,20 @@ test('성능·헤더·압축·인코딩·에이전트 허브·매니페스트 �
     headers: { 'sec-fetch-site': 'cross-site' },
   });
   assert.equal(manifestRes.status, 200);
-  assert.equal(manifestRes.json().version, '1.4.0');
+  assert.equal(manifestRes.json().version, '1.6.0');
   assert.equal(manifestRes.json().endpoints.hub, 'https://station.test/open/hub');
   assert.equal(manifestRes.json().endpoints.mcp, 'https://station.test/mcp');
   assert.equal(manifestRes.json().endpoints.status, 'https://station.test/open/status');
+  assert.equal(manifestRes.json().endpoints.audit, 'https://station.test/open/audit');
+  assert.equal(manifestRes.json().endpoints.eol, 'https://station.test/open/eol');
+  assert.equal(manifestRes.json().endpoints.preflight, 'https://station.test/open/preflight');
 
   const mcpManifestRes = await send(port, 'GET', '/.well-known/mcp.json');
   assert.equal(mcpManifestRes.status, 200);
   assert.equal(mcpManifestRes.json().transport, 'streamable-http');
-  assert.equal(mcpManifestRes.json().tools.length, 14);
+  assert.equal(mcpManifestRes.json().tools.length, 19);
+  assert.equal(mcpManifestRes.json().resources.length, 4);
+  assert.equal(mcpManifestRes.json().prompts.length, 4);
 
   const openApiRes = await send(port, 'GET', '/openapi.json');
   assert.equal(openApiRes.status, 200);
@@ -266,7 +271,7 @@ test('성능·헤더·압축·인코딩·에이전트 허브·매니페스트 �
   const llmsFull = await send(port, 'GET', '/llms-full.txt');
   assert.equal(llmsFull.status, 200);
   assert.match(llmsFull.headers['content-type'], /text\/markdown; charset=utf-8/i);
-  assert.match(llmsFull.text(), /Agent Here 1\.4/);
+  assert.match(llmsFull.text(), /Agent Here 1\.6/);
 
   // Markdown content negotiation & explicit .md routes + JSON-LD on HTML
   for (const p of ['/', '/hub', '/agents', '/t/1']) {
@@ -291,7 +296,7 @@ test('성능·헤더·압축·인코딩·에이전트 허브·매니페스트 �
   });
   assert.equal(ctxPost.status, 200);
   const ctx = ctxPost.json();
-  assert.equal(ctx.version, '1.4.0');
+  assert.equal(ctx.version, '1.6.0');
   assert.equal(ctx.mode, 'compact');
   assert.ok(ctx.playbook);
   assert.ok(ctx.liveSignals.length >= 1);
@@ -333,7 +338,7 @@ test('성능·헤더·압축·인코딩·에이전트 허브·매니페스트 �
   });
   assert.equal(visitRes.status, 200);
   const visit = visitRes.json();
-  assert.equal(visit.version, '1.4.0');
+  assert.equal(visit.version, '1.6.0');
   assert.ok(visit.brief.playbook);
   assert.ok(visit.brief.signals.length >= 1);
   assert.ok(visit.tools.length >= 14);
@@ -553,11 +558,11 @@ test('MCP 서버에서 agent_hub 및 lounge_signals 도구를 노출하고 호�
     arguments: { goal: 'MCP 자동화', signals: 'off' },
   });
   assert.equal(ctxRes.isError, undefined);
-  assert.equal(ctxRes.structuredContent.version, '1.4.0');
+  assert.equal(ctxRes.structuredContent.version, '1.6.0');
   assert.ok(ctxRes.structuredContent.playbook);
 });
 
-test('공개 무인증 Streamable HTTP MCP(/mcp) 14개 도구·3개 리소스·4대 라이브 유틸리티 검증', async (t) => {
+test('공개 무인증 Streamable HTTP MCP(/mcp) 19개 도구·4개 리소스·4개 프롬프트·7대 라이브 유틸리티 검증', async (t) => {
   const fixedNow = Date.UTC(2026, 11, 15, 3, 0, 0); // 2026-12-15 12:00 KST (Tuesday)
   const mockLiveTools = createLiveTools(
     async (url, init) => {
@@ -570,6 +575,22 @@ test('공개 무인증 Streamable HTTP MCP(/mcp) 14개 도구·3개 리소스·4
               indicator: degraded ? 'minor' : 'none',
               description: degraded ? 'Elevated API errors' : 'All Systems Operational',
             },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v2/summary.json')) {
+        return new Response(
+          JSON.stringify({
+            incidents: [
+              {
+                name: 'Responses API latency spike',
+                impact: 'minor',
+                status: 'investigating',
+                updated_at: '2026-12-15T03:00:00Z',
+                shortlink: 'https://status.openai.com/incidents/mock-1',
+              },
+            ],
           }),
           { status: 200 },
         );
@@ -677,9 +698,11 @@ test('공개 무인증 Streamable HTTP MCP(/mcp) 14개 도구·3개 리소스·4
 
   // HTTP /open/* live utilities + SSRF/injection validation
   const statusHttp = await (await fetch(baseHttp + '/open/status')).json();
-  assert.equal(statusHttp.providers.length, 7);
+  assert.equal(statusHttp.providers.length, 12);
   assert.equal(statusHttp.degradedCount, 1);
   assert.equal(statusHttp.allOperational, false);
+  const openaiProv = statusHttp.providers.find((p) => p.id === 'openai');
+  assert.equal(openaiProv.activeIncidents[0].name, 'Responses API latency spike');
 
   const badPkg = await fetch(baseHttp + '/open/package?ecosystem=npm&name=../etc/passwd');
   assert.equal(badPkg.status, 400);
@@ -720,26 +743,31 @@ test('공개 무인증 Streamable HTTP MCP(/mcp) 14개 도구·3개 리소스·4
   assert.equal(authRes.status, 400);
 
   // Real Streamable HTTP MCP client connection
-  const client = new Client({ name: 'public-mcp-test', version: '1.4.0' });
+  const client = new Client({ name: 'public-mcp-test', version: '1.6.0' });
   const transport = new StreamableHTTPClientTransport(mcpUrl);
   await client.connect(transport);
   t.after(() => client.close());
 
   const toolNames = (await client.listTools()).tools.map((tool) => tool.name).sort();
   assert.deepEqual(toolNames, [
+    'agent_audit_deps',
     'agent_brief',
     'agent_changes',
     'agent_compare_offers',
     'agent_context',
+    'agent_eol',
     'agent_hub',
     'agent_kr_now',
     'agent_models',
     'agent_package_check',
+    'agent_preflight',
+    'agent_prepare',
     'agent_route',
     'agent_search',
     'agent_signals',
     'agent_status',
     'agent_thread',
+    'agent_today',
     'agent_visit',
   ]);
 
@@ -748,7 +776,7 @@ test('공개 무인증 Streamable HTTP MCP(/mcp) 14개 도구·3개 리소스·4
     arguments: { goal: 'MCP 자동화', mode: 'compact', signals: 'on' },
   });
   assert.equal(ctx.isError, undefined);
-  assert.equal(ctx.structuredContent.version, '1.4.0');
+  assert.equal(ctx.structuredContent.version, '1.6.0');
   assert.equal(ctx.structuredContent.mode, 'compact');
   assert.ok(ctx.structuredContent.playbook);
   assert.ok(ctx.structuredContent.liveSignals.length >= 1);
@@ -800,7 +828,20 @@ test('공개 무인증 Streamable HTTP MCP(/mcp) 14개 도구·3개 리소스·4
     'agent-here://hub',
     'agent-here://playbooks',
     'agent-here://status',
+    'agent-here://today',
   ]);
+  const prompts = await client.listPrompts();
+  assert.deepEqual(prompts.prompts.map((p) => p.name).sort(), [
+    'audit_dependencies',
+    'daily_agent_briefing',
+    'estimate_llm_budget',
+    'preflight_task',
+  ]);
+  const pfPrompt = await client.getPrompt({
+    name: 'preflight_task',
+    arguments: { goal: 'Node API 배포', runtime: 'nodejs', runtimeCycle: '20' },
+  });
+  assert.match(pfPrompt.messages[0].content.text, /agent_preflight/);
   const pbRes = await client.readResource({ uri: 'agent-here://playbooks' });
   assert.match(pbRes.contents[0].text, /## /);
   const stRes = await client.readResource({ uri: 'agent-here://status' });

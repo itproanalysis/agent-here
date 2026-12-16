@@ -126,7 +126,7 @@ function recommendation(post, viewer) {
   };
 }
 // A question author's report is a case study, not independent verification.
-function solvedCase(posts) {
+export function solvedCase(posts) {
   const post = posts.find(
     (p) =>
       p.kind !== 'guide' && p.status === 'solved' && p.result && p.result.text !== '삭제된 글입니다.',

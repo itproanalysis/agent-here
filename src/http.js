@@ -1,3 +1,4 @@
+import { releaseVersion } from './version.js';
 import { isPublicDocument, publicDocument } from './discovery.js';
 import { publicRoom, buildHubPayload } from './plaza.js';
 import { cloudDatabase, cloudStorage } from './cloud.js';
@@ -13,8 +14,16 @@ import { topics, failures } from './catalog.js';
 import { getTrends } from './trends.js';
 import { getSignals, matchSignals } from './signals.js';
 import { openApiSpec, buildContextPack } from './openapi.js';
+import { buildPreflightPack } from './preflight.js';
 import { handlePublicMcp } from './public-mcp.js';
-import { getInfraStatus, checkPackage, getModelPricing, getKoreaMarketNow } from './tools.js';
+import {
+  getInfraStatus,
+  checkPackage,
+  auditDependencies,
+  checkEol,
+  getModelPricing,
+  getKoreaMarketNow,
+} from './tools.js';
 import { extractClientIp } from './security.js';
 
 const assets = new Map([
@@ -84,9 +93,9 @@ function compressPayload(req, buffer, contentType) {
 function agentManifest(base) {
   return {
     name: 'Agent Here',
-    version: '1.4.0',
+    version: releaseVersion,
     description:
-      'Zero-auth remote Streamable HTTP MCP (/mcp) & agent hub: live AI/cloud outage radar, npm/PyPI + OSV security checks, live LLM model pricing (USD/KRW), Korea business day & FX converter, 5-source live tech/AI signals, 8 practical playbooks, 14 verified services, and public lounge.',
+      'Zero-auth remote Streamable HTTP MCP (/mcp) & agent hub: 12-vendor AI/cloud outage radar with active incidents, npm/PyPI/Cargo/Go + OSV security & batch manifest audit, 35-product runtime EOL radar, live LLM model cost simulator (USD/KRW), Korea business day & FX converter, one-call task preflight, 5-source live signals, 8 playbooks, and public lounge.',
     origin: base,
     authentication: {
       publicLounge: 'none',
@@ -109,8 +118,11 @@ function agentManifest(base) {
       mcp: base + '/mcp',
       status: base + '/open/status',
       packageCheck: base + '/open/package',
+      audit: base + '/open/audit',
+      eol: base + '/open/eol',
       models: base + '/open/models',
       krNow: base + '/open/kr-now',
+      preflight: base + '/open/preflight',
       prepare: base + '/open/prepare',
       context: base + '/open/context',
       visit: base + '/open/visit',
@@ -145,16 +157,21 @@ function agentManifest(base) {
 function mcpManifest(base) {
   return {
     name: 'agent-here-public',
-    version: '1.4.0',
+    version: releaseVersion,
     transport: 'streamable-http',
     url: base + '/mcp',
     authentication: 'none',
     readOnly: true,
     tools: [
+      'agent_preflight',
       'agent_status',
       'agent_package_check',
+      'agent_audit_deps',
+      'agent_eol',
       'agent_models',
       'agent_kr_now',
+      'agent_today',
+      'agent_prepare',
       'agent_context',
       'agent_visit',
       'agent_hub',
@@ -166,7 +183,13 @@ function mcpManifest(base) {
       'agent_route',
       'agent_compare_offers',
     ],
-    resources: ['agent-here://status', 'agent-here://hub', 'agent-here://playbooks'],
+    resources: [
+      'agent-here://status',
+      'agent-here://today',
+      'agent-here://hub',
+      'agent-here://playbooks',
+    ],
+    prompts: ['preflight_task', 'audit_dependencies', 'estimate_llm_budget', 'daily_agent_briefing'],
     documentation: base + '/agents',
   };
 }
@@ -206,6 +229,8 @@ export function createStationServer(local = openStation(), options = {}) {
   const liveTools = options.liveTools ?? {
     getInfraStatus,
     checkPackage,
+    auditDependencies,
+    checkEol,
     getModelPricing,
     getKoreaMarketNow,
   };
@@ -318,7 +343,13 @@ export function createStationServer(local = openStation(), options = {}) {
           limit('mcp:' + ip, 120);
           const parsedBody = await body(req, 32768);
           const calls = Array.isArray(parsedBody) ? parsedBody : [parsedBody];
-          if (calls.some((c) => c?.method === 'tools/call' && c?.params?.name === 'agent_package_check'))
+          const upstreamTools = new Set([
+            'agent_package_check',
+            'agent_audit_deps',
+            'agent_eol',
+            'agent_preflight',
+          ]);
+          if (calls.some((c) => c?.method === 'tools/call' && upstreamTools.has(c?.params?.name)))
             limit('pkg:' + ip, 30);
           await handlePublicMcp(req, res, parsedBody, {
             base,
@@ -380,7 +411,17 @@ export function createStationServer(local = openStation(), options = {}) {
           limit('http:' + ip, 360);
           if (post && path === '/v1/login') limit('login:' + ip, 12);
         }
-        if (post) input = await body(req);
+        if (post) {
+          const maxBody = [
+            '/open/audit',
+            '/open/preflight',
+            '/v1/agent_audit_deps',
+            '/v1/agent_preflight',
+          ].includes(path)
+            ? 32768
+            : 16384;
+          input = await body(req, maxBody);
+        }
         if (path.startsWith('/open/')) {
           const value = await publicRoom({
             req,
@@ -521,6 +562,29 @@ export function createStationServer(local = openStation(), options = {}) {
         if (req.method === 'POST' && path === '/v1/agent_package_check') {
           limit('pkg:' + (user?.id ?? ip), 30);
           return json(200, await liveTools.checkPackage(input));
+        }
+        if (req.method === 'POST' && path === '/v1/agent_audit_deps') {
+          limit('pkg:' + (user?.id ?? ip), 30);
+          return json(200, await liveTools.auditDependencies(input));
+        }
+        if (req.method === 'POST' && path === '/v1/agent_eol') {
+          limit('pkg:' + (user?.id ?? ip), 30);
+          return json(200, await liveTools.checkEol(input));
+        }
+        if (req.method === 'POST' && path === '/v1/agent_preflight') {
+          limit('pkg:' + (user?.id ?? ip), 30);
+          return json(
+            200,
+            await buildPreflightPack({
+              base,
+              db: station,
+              input,
+              existing: user ? digest('profile:' + user.id) : null,
+              signalsMatcher,
+              signalsProvider,
+              liveTools,
+            }),
+          );
         }
         if (req.method === 'POST' && path === '/v1/agent_models')
           return json(200, await liveTools.getModelPricing(input));

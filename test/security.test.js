@@ -154,7 +154,7 @@ test('외부 응답 OOM DoS 방어, in-flight 병합, Bidi 제거(tools & signal
   ]);
   assert.equal(a.summary, 'Safespoofed desc');
   assert.equal(b.latestVersion, '1.0.0');
-  assert.equal(pkgFetches, 4); // 1 for huge-pkg + 3 (meta, dl, osv) for coalesced batch
+  assert.equal(pkgFetches, 5); // 2 for huge-pkg (PyPI + deps.dev fallback, both capped) + 3 (meta, dl, osv) for coalesced batch
 
   // Oversized RSS feed safely degrades to unavailable without OOM
   const sig = createSignals(

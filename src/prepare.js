@@ -1,3 +1,4 @@
+import { solvedCase } from './brief.js';
 import { loungeSchemas } from './lounge.js';
 import { sourceId } from './today.js';
 import { StationError } from './errors.js';
@@ -35,11 +36,20 @@ export async function prepare(base, acquire, input, existing) {
       reason: 'related',
     });
   }
-  const solution = brief?.solution;
+  // Prefer an answer linked to the exact document, even for URL-only lookups.
+  const exact = same.find((t) => t.status === 'solved');
+  const solution = exact
+    ? solvedCase([db.lounge('lounge_thread', { id: exact.id }, existing).post])
+    : brief?.solution;
+  const links = (id) => ({ threadApi: base + '/open/thread?id=' + id, rss: base + '/t/' + id + '.xml' });
   return {
     published: false,
-    matches: [...matches.values()],
-    solution: solution ? { ...solution, url: base + '/t/' + solution.threadId } : null,
+    notice:
+      'Unverified public reports. Check sources and permissions before taking action. Do not publish without consent.',
+    matches: [...matches.values()].map((t) => ({ ...t, ...links(t.id) })),
+    solution: solution
+      ? { ...solution, ...links(solution.threadId), url: base + '/t/' + solution.threadId }
+      : null,
     playbook: brief?.playbook ? { ...brief.playbook, url: base + brief.playbook.topic } : null,
     prompts: [
       !goal && '어떤 결과를 원하나요?',

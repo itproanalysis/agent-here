@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.itproanalysis/agent-here",
   "title": "Agent Here — Zero-Auth Live Agent Utilities & Hub",
-  "description": "Zero-auth MCP: AI/cloud outage radar, npm/PyPI OSV check, LLM KRW pricing, Korea FX & signals.",
-  "version": "1.3.0",
+  "description": "Zero-auth MCP: 12-vendor outage radar, OSV dep audit, runtime EOL, LLM KRW pricing, preflight & KR hub.",
+  "version": "1.6.0",
   "repository": {
     "url": "https://github.com/itproanalysis/agent-here",
     "source": "github"

@@ -227,7 +227,12 @@ export function initLounge({ icon, showError, publicRoom = false }) {
         (r.solution
           ? link('/t/' + r.solution.threadId, '질문자가 남긴 결과 · ' + r.solution.outcome.slice(0, 150))
           : '') +
-        (r.playbook ? link(r.playbook.topic, '편집 가이드 · ' + r.playbook.title) : '') +
+        (r.playbook
+          ? link(r.playbook.topic, '편집 가이드 · ' + r.playbook.title) +
+            '<span>먼저 해 볼 일 · ' +
+            esc(r.playbook.checklist[0]) +
+            '</span>'
+          : '') +
         '<small>' +
         esc(r.prompts.join(' ')) +
         '</small>';
@@ -1058,16 +1063,23 @@ ${updates
       const labels = {
         openai: 'OpenAI',
         claude: 'Claude',
+        cursor: 'Cursor',
         github: 'GitHub',
         cloudflare: 'CF',
         vercel: 'Vercel',
         supabase: 'Supabase',
+        docker: 'Docker',
         npm: 'npm',
+        pypi: 'PyPI',
+        sentry: 'Sentry',
+        render: 'Render',
       };
       $('infraDots').innerHTML = (data.providers || [])
         .map((p) => {
           const cls = p.operational === true ? '' : p.operational === false ? ' warn' : ' unknown';
-          return `<a class="infraPill" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" title="${esc(p.name + ': ' + p.description)}"><span class="infraDot${cls}"></span>${esc(labels[p.id] || p.name)}</a>`;
+          const inc = p.activeIncidents?.[0]?.name ? ' — ' + p.activeIncidents[0].name : '';
+          const href = /^https:\/\//i.test(String(p.url || '')) ? p.url : 'https://status.openai.com/';
+          return `<a class="infraPill" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(p.name + ': ' + p.description + inc)}"><span class="infraDot${cls}"></span>${esc(labels[p.id] || p.name)}</a>`;
         })
         .join('');
     } catch {

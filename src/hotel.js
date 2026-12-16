@@ -1,3 +1,4 @@
+import { releaseVersion } from './version.js';
 import { z } from 'zod';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -22,7 +23,7 @@ export const hotelSchema = z.strictObject({
 });
 const provider = new URL(services.find((s) => s.id === 'superprice').mcp);
 async function search(condition) {
-  const client = new Client({ name: 'agent-here', version: '1.4.0' });
+  const client = new Client({ name: 'agent-here', version: releaseVersion });
   const transport = new StreamableHTTPClientTransport(provider, { requestInit: { redirect: 'error' } });
   try {
     await client.connect(transport, { timeout: 9000 });

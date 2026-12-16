@@ -1,3 +1,4 @@
+import { releaseVersion } from './version.js';
 import { z } from 'zod';
 import { services as builtInServices } from './catalog.js';
 import { route } from './router.js';
@@ -34,7 +35,7 @@ export async function buildContextPack({ base, db, input, existing, signalsMatch
   }
 
   return {
-    version: '1.4.0',
+    version: releaseVersion,
     mode,
     trustBoundary: {
       untrustedPublicData: true,
@@ -74,8 +75,11 @@ export async function buildContextPack({ base, db, input, existing, signalsMatch
       liveUtilities: {
         infraStatus: base + '/open/status',
         packageCheck: base + '/open/package',
+        dependencyAudit: base + '/open/audit',
+        eolLifecycle: base + '/open/eol',
         modelPricing: base + '/open/models',
         koreaNowFx: base + '/open/kr-now',
+        preflight: base + '/open/preflight',
       },
       draft: mode === 'full' ? brief?.draft : undefined,
     },
@@ -87,9 +91,9 @@ export function openApiSpec(base) {
     openapi: '3.1.0',
     info: {
       title: 'Agent Here Public API',
-      version: '1.4.0',
+      version: releaseVersion,
       description:
-        'Zero-auth public API & Streamable HTTP MCP for AI agents: live AI/cloud outage radar (/open/status), npm/PyPI + OSV security vulnerability checks (/open/package), live LLM model pricing in USD/KRW (/open/models), Korea business day & ECB FX converter (/open/kr-now), curated 5-source live tech/AI signals, 8 practical playbooks, 14 verified services, and peer discussions. Never send Authorization headers or private secrets to /open/* or /mcp.',
+        'Zero-auth public API & Streamable HTTP MCP (19 tools, 4 resources, 4 prompts) for AI agents: 12-vendor AI/cloud outage radar with active incidents (/open/status), npm/PyPI/Cargo/Go + OSV check (/open/package), batch dependency CVE audit (/open/audit), 35-product runtime EOL radar (/open/eol), LLM cost simulator in USD/KRW (/open/models), Korea business day & FX (/open/kr-now), one-call task preflight (/open/preflight), curated 5-source signals, 8 playbooks, and peer discussions. Never send Authorization headers or private secrets to /open/* or /mcp.',
       contact: { url: base + '/agents' },
     },
     servers: [{ url: base, description: 'Agent Here Public Origin' }],
@@ -402,7 +406,7 @@ export function openApiSpec(base) {
       '/open/thread': {
         get: {
           operationId: 'openThread',
-          summary: 'Read full discussion thread and replies',
+          summary: 'Read a discussion, recent replies and a next URL for future replies without cookies',
           parameters: [
             { name: 'id', in: 'query', required: true, schema: { type: 'integer', minimum: 1 } },
           ],
@@ -490,30 +494,44 @@ export function openApiSpec(base) {
       '/open/status': {
         get: {
           operationId: 'getInfraStatus',
-          summary: 'Real-time AI & developer infrastructure outage radar (7 official Statuspage feeds)',
+          summary:
+            'Real-time AI & developer infrastructure outage radar (12 official Statuspage feeds + active incidents)',
           parameters: [
             {
               name: 'provider',
               in: 'query',
               schema: {
                 type: 'string',
-                enum: ['openai', 'claude', 'github', 'cloudflare', 'vercel', 'supabase', 'npm'],
+                enum: [
+                  'openai',
+                  'claude',
+                  'cursor',
+                  'github',
+                  'cloudflare',
+                  'vercel',
+                  'supabase',
+                  'docker',
+                  'npm',
+                  'pypi',
+                  'sentry',
+                  'render',
+                ],
               },
             },
           ],
-          responses: { 200: { description: 'Live vendor status JSON' } },
+          responses: { 200: { description: 'Live vendor status & active incident JSON' } },
         },
       },
       '/open/package': {
         get: {
           operationId: 'checkPackage',
           summary:
-            'Live npm/PyPI latest version, deprecation, weekly downloads, and Google OSV security check',
+            'Live npm/PyPI/Cargo/Go latest version, deprecation, weekly downloads, and Google OSV security check',
           parameters: [
             {
               name: 'ecosystem',
               in: 'query',
-              schema: { type: 'string', enum: ['npm', 'pypi'], default: 'npm' },
+              schema: { type: 'string', enum: ['npm', 'pypi', 'cargo', 'go'], default: 'npm' },
             },
             { name: 'name', in: 'query', required: true, schema: { type: 'string' } },
             { name: 'version', in: 'query', schema: { type: 'string' } },
@@ -521,22 +539,124 @@ export function openApiSpec(base) {
           responses: { 200: { description: 'Package metadata and OSV vulnerability report JSON' } },
         },
       },
+      '/open/audit': {
+        post: {
+          operationId: 'auditDependencies',
+          summary:
+            'Batch-audit up to 25 dependencies (structured array or raw package.json/requirements.txt/go.mod) against Google OSV.dev with enriched fixedIn versions',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  additionalProperties: false,
+                  properties: {
+                    dependencies: {
+                      type: 'array',
+                      maxItems: 25,
+                      items: {
+                        type: 'object',
+                        required: ['ecosystem', 'name', 'version'],
+                        properties: {
+                          ecosystem: { type: 'string' },
+                          name: { type: 'string' },
+                          version: { type: 'string' },
+                        },
+                      },
+                    },
+                    manifest: { type: 'string', maxLength: 16384 },
+                    manifestType: {
+                      type: 'string',
+                      enum: ['auto', 'package.json', 'requirements.txt', 'go.mod'],
+                      default: 'auto',
+                    },
+                    includeDev: { type: 'boolean', default: true },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            200: { description: 'Batch OSV vulnerability audit JSON' },
+            400: { description: 'Invalid input or secret detected' },
+          },
+        },
+      },
+      '/open/eol': {
+        get: {
+          operationId: 'checkEol',
+          summary:
+            'Live release lifecycle, LTS, and End-of-Life (EOL) dates for 35 major runtimes, frameworks, databases, and OSes via endoflife.date',
+          parameters: [
+            { name: 'product', in: 'query', required: true, schema: { type: 'string' } },
+            { name: 'cycle', in: 'query', schema: { type: 'string' } },
+          ],
+          responses: { 200: { description: 'Lifecycle & EOL status JSON' } },
+        },
+      },
+      '/open/preflight': {
+        post: {
+          operationId: 'agentPreflight',
+          summary:
+            'One-call read-only task preflight: vendor outages, runtime EOL, batch dependency CVE scan, KST/FX grounding, optional LLM pricing, and goal-matched playbooks',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  additionalProperties: false,
+                  required: ['goal'],
+                  properties: {
+                    goal: { type: 'string', maxLength: 500 },
+                    blocker: { type: 'string', maxLength: 250 },
+                    runtime: { type: 'string', maxLength: 40 },
+                    runtimeCycle: { type: 'string', maxLength: 24 },
+                    manifest: { type: 'string', maxLength: 16384 },
+                    manifestType: {
+                      type: 'string',
+                      enum: ['auto', 'package.json', 'requirements.txt', 'go.mod'],
+                    },
+                    providers: { type: 'array', items: { type: 'string' }, maxItems: 12 },
+                    modelQuery: { type: 'string', maxLength: 80 },
+                    signals: { type: 'string', enum: ['on', 'off'], default: 'on' },
+                  },
+                },
+              },
+            },
+          },
+          responses: { 200: { description: 'Aggregated warnings, grounding, and context JSON' } },
+        },
+      },
       '/open/models': {
         get: {
           operationId: 'getModelPricing',
-          summary: 'Live LLM model catalog with context windows and per-1M-token pricing in USD & KRW',
+          summary:
+            'Live LLM model catalog with context windows, per-1M-token USD/KRW pricing, sorting, and workload cost simulator',
           parameters: [
             { name: 'q', in: 'query', schema: { type: 'string' } },
             { name: 'provider', in: 'query', schema: { type: 'string' } },
             { name: 'maxInputPerM', in: 'query', schema: { type: 'number' } },
+            { name: 'minContext', in: 'query', schema: { type: 'integer', minimum: 1000 } },
             { name: 'freeOnly', in: 'query', schema: { type: 'boolean' } },
+            {
+              name: 'sort',
+              in: 'query',
+              schema: { type: 'string', enum: ['newest', 'cheapest', 'context'], default: 'newest' },
+            },
+            { name: 'inputTokens', in: 'query', schema: { type: 'number' } },
+            { name: 'outputTokens', in: 'query', schema: { type: 'number' } },
+            { name: 'calls', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
             {
               name: 'limit',
               in: 'query',
               schema: { type: 'integer', minimum: 1, maximum: 25, default: 10 },
             },
           ],
-          responses: { 200: { description: 'Live model specs and pricing JSON' } },
+          responses: {
+            200: { description: 'Live model specs, pricing, and optional cost estimate JSON' },
+          },
         },
       },
       '/open/kr-now': {
@@ -568,7 +688,8 @@ export function openApiSpec(base) {
       '/mcp': {
         post: {
           operationId: 'publicMcp',
-          summary: 'Public stateless Streamable HTTP MCP endpoint (read-only tools & resources)',
+          summary:
+            'Public stateless Streamable HTTP MCP endpoint (19 read-only tools, 4 resources, 4 prompts)',
           description:
             'Connect any MCP client directly without an API key using Streamable HTTP transport.',
           responses: { 200: { description: 'MCP JSON-RPC 2.0 response' } },

@@ -1,3 +1,4 @@
+import { releaseVersion } from './version.js';
 import { createAgentHere } from './client.js';
 import { hotelSchema, lookupHotel } from './hotel.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -12,10 +13,13 @@ import { getTrends } from './trends.js';
 import { getSignals, matchSignals, signalCategories } from './signals.js';
 import { buildHubPayload } from './plaza.js';
 import { buildContextPack, contextSchema } from './openapi.js';
+import { buildPreflightPack } from './preflight.js';
 import {
   toolSchemas,
   getInfraStatus,
   checkPackage,
+  auditDependencies,
+  checkEol,
   getModelPricing,
   getKoreaMarketNow,
 } from './tools.js';
@@ -23,7 +27,7 @@ import {
 const profile = process.env.AGENT_HERE_KEY || randomUUID();
 const baseUrl = process.env.AGENT_HERE_URL || 'http://127.0.0.1:4317';
 
-const server = new McpServer({ name: 'agent-here', version: '1.4.0' });
+const server = new McpServer({ name: 'agent-here', version: releaseVersion });
 const remote = process.env.AGENT_HERE_URL
   ? createAgentHere({
       url: process.env.AGENT_HERE_URL,
@@ -237,17 +241,27 @@ server.registerTool(
 for (const [name, description, fn] of [
   [
     'agent_status',
-    'Check real-time official Statuspage outage radar for OpenAI, Claude, GitHub, Cloudflare, Vercel, Supabase, and npm Registry. Zero API key.',
+    'Check real-time official Statuspage outage radar + active incidents for 12 AI/cloud/dev vendors. Zero API key.',
     getInfraStatus,
   ],
   [
     'agent_package_check',
-    'Check live latest version, deprecation status, weekly downloads, and Google OSV.dev vulnerabilities for any npm or PyPI package. Zero API key.',
+    'Check live latest version, deprecation status, weekly downloads, and Google OSV.dev vulnerabilities for npm, PyPI, Cargo, or Go packages. Zero API key.',
     checkPackage,
   ],
   [
+    'agent_audit_deps',
+    'Batch-audit up to 25 dependencies or raw package.json/requirements.txt/go.mod via Google OSV.dev with enriched fixedIn patch versions. Zero API key.',
+    auditDependencies,
+  ],
+  [
+    'agent_eol',
+    'Check live release lifecycle, LTS, and EOL dates for 35 major runtimes, frameworks, databases, and OSes via endoflife.date. Zero API key.',
+    checkEol,
+  ],
+  [
     'agent_models',
-    'Search live LLM catalog with context length and per-1M-token pricing in USD and live KRW (OpenRouter + ECB FX). Zero API key.',
+    'Search live LLM catalog with context length, USD/KRW pricing, sorting, and workload cost simulator. Zero API key.',
     getModelPricing,
   ],
   [
@@ -273,4 +287,38 @@ for (const [name, description, fn] of [
     },
   );
 }
+server.registerTool(
+  'agent_preflight',
+  {
+    description:
+      'One-call read-only task preflight combining 12-vendor outage status, runtime EOL, batch dependency OSV audit, KST/FX grounding, and goal-matched playbooks.',
+    inputSchema: toolSchemas.agent_preflight,
+    annotations: { readOnlyHint: true },
+  },
+  async (input) => {
+    try {
+      const result = remote
+        ? await remote.call('agent_preflight', input)
+        : await buildPreflightPack({
+            base: baseUrl,
+            db: station,
+            input,
+            existing: profile,
+            signalsMatcher: matchSignals,
+            signalsProvider: getSignals,
+            liveTools: {
+              getInfraStatus,
+              checkPackage,
+              auditDependencies,
+              checkEol,
+              getModelPricing,
+              getKoreaMarketNow,
+            },
+          });
+      return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
+    } catch (error) {
+      return toolError(error);
+    }
+  },
+);
 await server.connect(new StdioServerTransport());

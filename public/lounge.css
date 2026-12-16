@@ -1804,6 +1804,37 @@ form.toolForm button {
   font-size: 13px;
   margin: 0;
 }
+form.auditForm {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+}
+form.auditForm textarea {
+  width: 100%;
+  min-height: 76px;
+  resize: vertical;
+  margin: 0;
+  border: 1px solid #d5deeb;
+  border-radius: 9px;
+  padding: 8px 11px;
+  font:
+    12px/1.5 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  background: white;
+  color: #163059;
+}
+.auditActions {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.auditActions button.primary {
+  padding: 7px 14px;
+  min-height: 34px;
+  font-size: 13px;
+  margin-left: auto;
+}
 #copyMcpCli {
   padding: 10px 18px;
   white-space: nowrap;
