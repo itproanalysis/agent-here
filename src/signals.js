@@ -212,10 +212,10 @@ export function createSignals(fetcher = fetch, clock = Date.now, trendsProvider 
     const prev = cache.get(source.id);
     try {
       const res = await fetcher(source.feed, {
-        signal: AbortSignal.timeout(5500),
+        signal: AbortSignal.timeout(3500),
         redirect: 'error',
         headers: {
-          'User-Agent': 'AgentHere/1.2 (+https://agent-here-494756259429.asia-northeast3.run.app/)',
+          'User-Agent': 'AgentHere/1.7 (+https://agent-here-494756259429.asia-northeast3.run.app/)',
         },
       });
       if (!res.ok) throw Error('Upstream ' + res.status);
@@ -282,7 +282,8 @@ export function createSignals(fetcher = fetch, clock = Date.now, trendsProvider 
     const source = SOURCES[id];
     if (!source) return null;
     const prev = cache.get(id);
-    if (prev && clock() < prev.retryAt) {
+    const now = clock();
+    if (prev && now < prev.retryAt) {
       const { retryAt, ...clean } = prev;
       return clean;
     }
@@ -290,6 +291,12 @@ export function createSignals(fetcher = fetch, clock = Date.now, trendsProvider 
     if (!pending) {
       pending = refreshSource(source).finally(() => inflight.delete(id));
       inflight.set(id, pending);
+    }
+    // Stale-While-Revalidate: serve cached items immediately while refreshing in background
+    if (prev?.checked && prev.items.length > 0 && now - prev.checked < 7200000) {
+      pending.catch(() => {});
+      const { retryAt, ...clean } = prev;
+      return { ...clean, status: 'cached' };
     }
     const { retryAt, ...clean } = await pending;
     return clean;

@@ -201,12 +201,22 @@ test('HTTP 보안 헤더, /mcp cross-site 차단, 쿠키 쓰기 CSRF, 시크릿 
   assert.equal(home.headers['cross-origin-opener-policy'], 'same-origin');
   assert.match(home.headers['permissions-policy'], /payment=\(\)/);
 
-  // 2. Cross-site browser POST to /mcp blocked with 403
-  const xsiteMcp = await send(port, 'POST', '/mcp', {
-    headers: { 'content-type': 'application/json', 'sec-fetch-site': 'cross-site' },
+  // 2. Credentialed cross-site browser POST to /mcp blocked with 403; uncredentialed OPTIONS/POST CORS allowed
+  const xsiteMcpCookie = await send(port, 'POST', '/mcp', {
+    headers: {
+      'content-type': 'application/json',
+      'sec-fetch-site': 'cross-site',
+      cookie: '__Host-here-visitor=dummy',
+    },
     body: { jsonrpc: '2.0', id: 1, method: 'ping' },
   });
-  assert.equal(xsiteMcp.status, 403);
+  assert.equal(xsiteMcpCookie.status, 403);
+  const optMcp = await send(port, 'OPTIONS', '/mcp', {
+    headers: { origin: 'https://inspector.modelcontextprotocol.io', 'sec-fetch-site': 'cross-site' },
+  });
+  assert.equal(optMcp.status, 204);
+  assert.equal(optMcp.headers['access-control-allow-origin'], '*');
+  assert.equal(optMcp.headers['access-control-allow-credentials'], undefined);
 
   // 3. Browser cookie write without Origin rejected (CSRF defense-in-depth)
   const firstPost = await send(port, 'POST', '/open/post', {

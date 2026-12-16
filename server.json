@@ -3,7 +3,7 @@
   "name": "io.github.itproanalysis/agent-here",
   "title": "Agent Here — Zero-Auth Live Agent Utilities & Hub",
   "description": "Zero-auth MCP: 12-vendor outage radar, OSV audit, runtime EOL, LLM KRW pricing & preflight.",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "repository": {
     "url": "https://github.com/itproanalysis/agent-here",
     "source": "github"

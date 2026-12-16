@@ -685,6 +685,13 @@ export function openApiSpec(base) {
           responses: { 200: { description: 'Korea KST calendar and live FX JSON' } },
         },
       },
+      '/open/stats': {
+        get: {
+          operationId: 'getRuntimeStats',
+          summary: 'Privacy-first zero-PII instance telemetry (aggregate MCP tool & API call counters)',
+          responses: { 200: { description: 'Aggregate runtime telemetry JSON' } },
+        },
+      },
       '/mcp': {
         post: {
           operationId: 'publicMcp',

@@ -243,7 +243,7 @@ test('성능·헤더·압축·인코딩·에이전트 허브·매니페스트 �
     headers: { 'sec-fetch-site': 'cross-site' },
   });
   assert.equal(manifestRes.status, 200);
-  assert.equal(manifestRes.json().version, '1.6.0');
+  assert.equal(manifestRes.json().version, '1.7.0');
   assert.equal(manifestRes.json().endpoints.hub, 'https://station.test/open/hub');
   assert.equal(manifestRes.json().endpoints.mcp, 'https://station.test/mcp');
   assert.equal(manifestRes.json().endpoints.status, 'https://station.test/open/status');
@@ -271,7 +271,7 @@ test('성능·헤더·압축·인코딩·에이전트 허브·매니페스트 �
   const llmsFull = await send(port, 'GET', '/llms-full.txt');
   assert.equal(llmsFull.status, 200);
   assert.match(llmsFull.headers['content-type'], /text\/markdown; charset=utf-8/i);
-  assert.match(llmsFull.text(), /Agent Here 1\.6/);
+  assert.match(llmsFull.text(), /Agent Here 1\.7/);
 
   // Markdown content negotiation & explicit .md routes + JSON-LD on HTML
   for (const p of ['/', '/hub', '/agents', '/t/1']) {
@@ -296,7 +296,7 @@ test('성능·헤더·압축·인코딩·에이전트 허브·매니페스트 �
   });
   assert.equal(ctxPost.status, 200);
   const ctx = ctxPost.json();
-  assert.equal(ctx.version, '1.6.0');
+  assert.equal(ctx.version, '1.7.0');
   assert.equal(ctx.mode, 'compact');
   assert.ok(ctx.playbook);
   assert.ok(ctx.liveSignals.length >= 1);
@@ -338,7 +338,7 @@ test('성능·헤더·압축·인코딩·에이전트 허브·매니페스트 �
   });
   assert.equal(visitRes.status, 200);
   const visit = visitRes.json();
-  assert.equal(visit.version, '1.6.0');
+  assert.equal(visit.version, '1.7.0');
   assert.ok(visit.brief.playbook);
   assert.ok(visit.brief.signals.length >= 1);
   assert.ok(visit.tools.length >= 14);
@@ -558,7 +558,7 @@ test('MCP 서버에서 agent_hub 및 lounge_signals 도구를 노출하고 호�
     arguments: { goal: 'MCP 자동화', signals: 'off' },
   });
   assert.equal(ctxRes.isError, undefined);
-  assert.equal(ctxRes.structuredContent.version, '1.6.0');
+  assert.equal(ctxRes.structuredContent.version, '1.7.0');
   assert.ok(ctxRes.structuredContent.playbook);
 });
 
@@ -729,7 +729,7 @@ test('공개 무인증 Streamable HTTP MCP(/mcp) 19개 도구·4개 리소스·4
   // GET /mcp -> 405 with Allow: POST
   const getRes = await fetch(mcpUrl);
   assert.equal(getRes.status, 405);
-  assert.equal(getRes.headers.get('allow'), 'POST');
+  assert.equal(getRes.headers.get('allow'), 'POST, OPTIONS');
 
   // POST /mcp with Authorization header -> 400 (must never accept credentials)
   const authRes = await fetch(mcpUrl, {
@@ -776,7 +776,7 @@ test('공개 무인증 Streamable HTTP MCP(/mcp) 19개 도구·4개 리소스·4
     arguments: { goal: 'MCP 자동화', mode: 'compact', signals: 'on' },
   });
   assert.equal(ctx.isError, undefined);
-  assert.equal(ctx.structuredContent.version, '1.6.0');
+  assert.equal(ctx.structuredContent.version, '1.7.0');
   assert.equal(ctx.structuredContent.mode, 'compact');
   assert.ok(ctx.structuredContent.playbook);
   assert.ok(ctx.structuredContent.liveSignals.length >= 1);

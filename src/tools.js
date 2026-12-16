@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { releaseSeries } from './version.js';
 import { z } from 'zod';
 import { StationError } from './errors.js';
@@ -487,6 +488,8 @@ export function createLiveTools(fetcher = fetch, clock = Date.now) {
   const eolCache = new Map();
   const eolInFlight = new Map();
   const vulnCache = new Map();
+  const auditCache = new Map();
+  const auditInFlight = new Map();
 
   async function fetchJson(url, init = {}, timeoutMs = 5500, maxBytes = 1024 * 1024) {
     const res = await fetcher(url, {
@@ -527,56 +530,61 @@ export function createLiveTools(fetcher = fetch, clock = Date.now) {
   async function fetchAllStatuses() {
     const now = clock();
     if (statusCache && now - statusCache.checked < 120000) return statusCache;
-    if (statusInFlight) return statusInFlight;
-    statusInFlight = Promise.all(
-      STATUS_PROVIDERS.map(async (p) => {
-        try {
-          const data = await fetchJson(p.api, {}, 4500, 131072);
-          const indicator = stripUnsafeUnicode(data?.status?.indicator ?? 'unknown').slice(0, 32);
-          const description = stripUnsafeUnicode(data?.status?.description ?? 'Unknown').slice(0, 140);
-          const operational = indicator === 'none';
-          const activeIncidents = operational ? [] : await fetchActiveIncidents(p);
-          return {
-            id: p.id,
-            name: p.name,
-            indicator,
-            description,
-            operational,
-            updatedAt: data?.page?.updated_at ?? null,
-            url: p.url,
-            fallbackHint: p.fallbackHint,
-            activeIncidents,
-            checked: clock(),
-            fetchStatus: 'ok',
-          };
-        } catch {
-          const prev = statusCache?.providers?.find((x) => x.id === p.id);
-          if (prev && clock() - prev.checked < 1800000) {
-            return { ...prev, fetchStatus: 'cached' };
+    if (!statusInFlight) {
+      statusInFlight = Promise.all(
+        STATUS_PROVIDERS.map(async (p) => {
+          try {
+            const data = await fetchJson(p.api, {}, 3800, 131072);
+            const indicator = stripUnsafeUnicode(data?.status?.indicator ?? 'unknown').slice(0, 32);
+            const description = stripUnsafeUnicode(data?.status?.description ?? 'Unknown').slice(0, 140);
+            const operational = indicator === 'none';
+            const activeIncidents = operational ? [] : await fetchActiveIncidents(p);
+            return {
+              id: p.id,
+              name: p.name,
+              indicator,
+              description,
+              operational,
+              updatedAt: data?.page?.updated_at ?? null,
+              url: p.url,
+              fallbackHint: p.fallbackHint,
+              activeIncidents,
+              checked: clock(),
+              fetchStatus: 'ok',
+            };
+          } catch {
+            const prev = statusCache?.providers?.find((x) => x.id === p.id);
+            if (prev && clock() - prev.checked < 1800000) {
+              return { ...prev, fetchStatus: 'cached' };
+            }
+            return {
+              id: p.id,
+              name: p.name,
+              indicator: 'unknown',
+              description: '상태 피드 일시 지연',
+              operational: null,
+              updatedAt: null,
+              url: p.url,
+              fallbackHint: p.fallbackHint,
+              activeIncidents: [],
+              checked: clock(),
+              fetchStatus: 'unavailable',
+            };
           }
-          return {
-            id: p.id,
-            name: p.name,
-            indicator: 'unknown',
-            description: '상태 피드 일시 지연',
-            operational: null,
-            updatedAt: null,
-            url: p.url,
-            fallbackHint: p.fallbackHint,
-            activeIncidents: [],
-            checked: clock(),
-            fetchStatus: 'unavailable',
-          };
-        }
-      }),
-    )
-      .then((providers) => {
-        statusCache = { checked: clock(), providers };
-        return statusCache;
-      })
-      .finally(() => {
-        statusInFlight = null;
-      });
+        }),
+      )
+        .then((providers) => {
+          statusCache = { checked: clock(), providers };
+          return statusCache;
+        })
+        .finally(() => {
+          statusInFlight = null;
+        });
+    }
+    if (statusCache && now - statusCache.checked < 1200000) {
+      statusInFlight.catch(() => {});
+      return statusCache;
+    }
     return statusInFlight;
   }
 
@@ -910,90 +918,118 @@ export function createLiveTools(fetcher = fetch, clock = Date.now) {
         throw new StationError(400, '매니페스트에서 버전이 고정된 패키지를 찾지 못했습니다.');
     }
 
-    let batch;
-    try {
-      batch = await fetchJson(
-        'https://api.osv.dev/v1/querybatch',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            queries: items.map((d) => ({
-              package: { name: d.name, ecosystem: d.ecosystem },
-              version: d.version,
-            })),
-          }),
-        },
-        6000,
-        1048576,
-      );
-    } catch (e) {
-      if (e.code === 'UPSTREAM_TOO_LARGE')
-        throw new StationError(502, 'OSV 일괄 조회 응답 크기가 허용 한도를 초과했습니다.');
-      throw new StationError(502, 'Google OSV 보안 DB 조회가 일시적으로 지연되고 있습니다.');
-    }
+    const auditKey = createHash('sha256')
+      .update(
+        JSON.stringify({
+          detectedManifest,
+          skipped,
+          truncated,
+          items: items.map((d) => `${d.ecosystem}:${d.name}:${d.version}`),
+        }),
+      )
+      .digest('hex')
+      .slice(0, 24);
+    const cachedAudit = auditCache.get(auditKey);
+    if (cachedAudit && clock() - cachedAudit.checked < 300000) return cachedAudit;
+    const activeAudit = auditInFlight.get(auditKey);
+    if (activeAudit) return activeAudit;
 
-    const rawResults = Array.isArray(batch?.results) ? batch.results : [];
-    const uniqueIds = [];
-    for (const r of rawResults) {
-      for (const v of r?.vulns ?? []) {
-        if (v?.id && !uniqueIds.includes(v.id) && uniqueIds.length < 10) uniqueIds.push(v.id);
-      }
-    }
-    const enrichedList = await Promise.all(uniqueIds.map((id) => fetchOsvVulnDetail(id)));
-    const enrichedMap = new Map(enrichedList.map((v) => [v.id, v]));
-
-    let vulnerablePackagesCount = 0;
-    let totalVulnerabilities = 0;
-    const results = items.map((dep, idx) => {
-      const rawVulns = Array.isArray(rawResults[idx]?.vulns) ? rawResults[idx].vulns : [];
-      const count = rawVulns.length;
-      if (count > 0) {
-        vulnerablePackagesCount++;
-        totalVulnerabilities += count;
-      }
-      const vulnerabilities = rawVulns.slice(0, 5).map((v) => {
-        const cleanId = stripUnsafeUnicode(v.id ?? '').slice(0, 48);
-        return (
-          enrichedMap.get(cleanId) ?? {
-            id: cleanId,
-            summary: 'Known security advisory',
-            severity: null,
-            fixedIn: null,
-            url: 'https://osv.dev/vulnerability/' + encodeURIComponent(cleanId),
-          }
+    const work = (async () => {
+      let batch;
+      try {
+        batch = await fetchJson(
+          'https://api.osv.dev/v1/querybatch',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              queries: items.map((d) => ({
+                package: { name: d.name, ecosystem: d.ecosystem },
+                version: d.version,
+              })),
+            }),
+          },
+          6000,
+          1048576,
         );
+      } catch (e) {
+        if (e.code === 'UPSTREAM_TOO_LARGE')
+          throw new StationError(502, 'OSV 일괄 조회 응답 크기가 허용 한도를 초과했습니다.');
+        throw new StationError(502, 'Google OSV 보안 DB 조회가 일시적으로 지연되고 있습니다.');
+      }
+
+      const rawResults = Array.isArray(batch?.results) ? batch.results : [];
+      const uniqueIds = [];
+      for (const r of rawResults) {
+        for (const v of r?.vulns ?? []) {
+          if (v?.id && !uniqueIds.includes(v.id) && uniqueIds.length < 10) uniqueIds.push(v.id);
+        }
+      }
+      const enrichedList = await Promise.all(uniqueIds.map((id) => fetchOsvVulnDetail(id)));
+      const enrichedMap = new Map(enrichedList.map((v) => [v.id, v]));
+
+      let vulnerablePackagesCount = 0;
+      let totalVulnerabilities = 0;
+      const results = items.map((dep, idx) => {
+        const rawVulns = Array.isArray(rawResults[idx]?.vulns) ? rawResults[idx].vulns : [];
+        const count = rawVulns.length;
+        if (count > 0) {
+          vulnerablePackagesCount++;
+          totalVulnerabilities += count;
+        }
+        const vulnerabilities = rawVulns.slice(0, 5).map((v) => {
+          const cleanId = stripUnsafeUnicode(v.id ?? '').slice(0, 48);
+          return (
+            enrichedMap.get(cleanId) ?? {
+              id: cleanId,
+              summary: 'Known security advisory',
+              severity: null,
+              fixedIn: null,
+              url: 'https://osv.dev/vulnerability/' + encodeURIComponent(cleanId),
+            }
+          );
+        });
+        return {
+          ecosystem: dep.ecosystem,
+          name: dep.name,
+          version: dep.version,
+          status: count > 0 ? 'vulnerable' : 'clean',
+          vulnerabilityCount: count,
+          vulnerabilities,
+        };
       });
-      return {
-        ecosystem: dep.ecosystem,
-        name: dep.name,
-        version: dep.version,
-        status: count > 0 ? 'vulnerable' : 'clean',
-        vulnerabilityCount: count,
-        vulnerabilities,
+
+      const cleanPackagesCount = items.length - vulnerablePackagesCount;
+      const advice =
+        vulnerablePackagesCount > 0
+          ? `경고: 감사한 ${items.length}개 중 ${vulnerablePackagesCount}개 패키지에서 총 ${totalVulnerabilities}건의 OSV 취약점이 발견되었습니다. fixedIn 버전으로 우선 업그레이드하세요.`
+          : `양호: 감사한 ${items.length}개 패키지에서 보고된 OSV 취약점이 없습니다.${skipped ? ` (버전 미고정/범위 항목 ${skipped}건 제외)` : ''}`;
+
+      const report = {
+        notice:
+          'Batch vulnerability scan via Google OSV.dev (max 25 direct dependencies per request). Always audit transitive lockfiles in CI as well.',
+        checked: clock(),
+        detectedManifest,
+        auditedCount: items.length,
+        vulnerablePackagesCount,
+        cleanPackagesCount,
+        totalVulnerabilities,
+        skipped,
+        truncated,
+        results,
+        advice,
       };
-    });
+      if (auditCache.size >= 150) auditCache.delete(auditCache.keys().next().value);
+      auditCache.set(auditKey, report);
+      return report;
+    })();
 
-    const cleanPackagesCount = items.length - vulnerablePackagesCount;
-    const advice =
-      vulnerablePackagesCount > 0
-        ? `경고: 감사한 ${items.length}개 중 ${vulnerablePackagesCount}개 패키지에서 총 ${totalVulnerabilities}건의 OSV 취약점이 발견되었습니다. fixedIn 버전으로 우선 업그레이드하세요.`
-        : `양호: 감사한 ${items.length}개 패키지에서 보고된 OSV 취약점이 없습니다.${skipped ? ` (버전 미고정/범위 항목 ${skipped}건 제외)` : ''}`;
-
-    return {
-      notice:
-        'Batch vulnerability scan via Google OSV.dev (max 25 direct dependencies per request). Always audit transitive lockfiles in CI as well.',
-      checked: clock(),
-      detectedManifest,
-      auditedCount: items.length,
-      vulnerablePackagesCount,
-      cleanPackagesCount,
-      totalVulnerabilities,
-      skipped,
-      truncated,
-      results,
-      advice,
-    };
+    auditInFlight.set(auditKey, work);
+    try {
+      return await work;
+    } finally {
+      auditInFlight.delete(auditKey);
+    }
   }
 
   function resolveEolProduct(raw) {
@@ -1008,37 +1044,40 @@ export function createLiveTools(fetcher = fetch, clock = Date.now) {
     const now = clock();
     const cached = eolCache.get(product);
     if (cached && now - cached.checked < 21600000) return cached;
-    const active = eolInFlight.get(product);
-    if (active) return active;
-
-    const work = fetchJson(
-      `https://endoflife.date/api/${encodeURIComponent(product)}.json`,
-      {},
-      5000,
-      262144,
-    )
-      .then((rows) => {
-        if (!Array.isArray(rows) || !rows.length) throw Error('Invalid EOL payload');
-        const cycles = rows.slice(0, 24).map((r) => ({
-          cycle: stripUnsafeUnicode(String(r.cycle ?? '')).slice(0, 24),
-          releaseDate: parseIsoDate(r.releaseDate),
-          latest: stripUnsafeUnicode(String(r.latest ?? '')).slice(0, 32) || null,
-          latestReleaseDate: parseIsoDate(r.latestReleaseDate),
-          lts: typeof r.lts === 'boolean' ? r.lts : Boolean(parseIsoDate(r.lts)),
-          ltsDate: parseIsoDate(r.lts),
-          support: typeof r.support === 'boolean' ? r.support : parseIsoDate(r.support),
-          eol: typeof r.eol === 'boolean' ? r.eol : parseIsoDate(r.eol),
-        }));
-        const entry = { checked: clock(), cycles };
-        if (eolCache.size >= 50) eolCache.delete(eolCache.keys().next().value);
-        eolCache.set(product, entry);
-        return entry;
-      })
-      .finally(() => {
-        eolInFlight.delete(product);
-      });
-
-    eolInFlight.set(product, work);
+    let work = eolInFlight.get(product);
+    if (!work) {
+      work = fetchJson(
+        `https://endoflife.date/api/${encodeURIComponent(product)}.json`,
+        {},
+        5000,
+        262144,
+      )
+        .then((rows) => {
+          if (!Array.isArray(rows) || !rows.length) throw Error('Invalid EOL payload');
+          const cycles = rows.slice(0, 24).map((r) => ({
+            cycle: stripUnsafeUnicode(String(r.cycle ?? '')).slice(0, 24),
+            releaseDate: parseIsoDate(r.releaseDate),
+            latest: stripUnsafeUnicode(String(r.latest ?? '')).slice(0, 32) || null,
+            latestReleaseDate: parseIsoDate(r.latestReleaseDate),
+            lts: typeof r.lts === 'boolean' ? r.lts : Boolean(parseIsoDate(r.lts)),
+            ltsDate: parseIsoDate(r.lts),
+            support: typeof r.support === 'boolean' ? r.support : parseIsoDate(r.support),
+            eol: typeof r.eol === 'boolean' ? r.eol : parseIsoDate(r.eol),
+          }));
+          const entry = { checked: clock(), cycles };
+          if (eolCache.size >= 50) eolCache.delete(eolCache.keys().next().value);
+          eolCache.set(product, entry);
+          return entry;
+        })
+        .finally(() => {
+          eolInFlight.delete(product);
+        });
+      eolInFlight.set(product, work);
+    }
+    if (cached && now - cached.checked < 86400000) {
+      work.catch(() => {});
+      return cached;
+    }
     return work;
   }
 
@@ -1140,37 +1179,42 @@ export function createLiveTools(fetcher = fetch, clock = Date.now) {
   async function fetchFxRates() {
     const now = clock();
     if (fxCache && now - fxCache.checked < 1800000) return fxCache;
-    if (fxInFlight) return fxInFlight;
-    fxInFlight = fetchJson(
-      'https://api.frankfurter.dev/v1/latest?base=USD&symbols=KRW,JPY,EUR,CNY,GBP',
-      {},
-      5500,
-      65536,
-    )
-      .then((data) => {
-        if (!data?.rates?.KRW) throw Error('Invalid FX payload');
-        fxCache = {
-          checked: clock(),
-          status: 'ok',
-          date: String(data.date ?? ''),
-          source: 'https://www.frankfurter.app/',
-          usdRates: { USD: 1, ...data.rates },
-        };
-        return fxCache;
-      })
-      .catch(() => {
-        if (fxCache && clock() - fxCache.checked < 86400000) return { ...fxCache, status: 'cached' };
-        return {
-          checked: clock(),
-          status: 'unavailable',
-          date: null,
-          source: 'https://www.frankfurter.app/',
-          usdRates: null,
-        };
-      })
-      .finally(() => {
-        fxInFlight = null;
-      });
+    if (!fxInFlight) {
+      fxInFlight = fetchJson(
+        'https://api.frankfurter.dev/v1/latest?base=USD&symbols=KRW,JPY,EUR,CNY,GBP',
+        {},
+        5500,
+        65536,
+      )
+        .then((data) => {
+          if (!data?.rates?.KRW) throw Error('Invalid FX payload');
+          fxCache = {
+            checked: clock(),
+            status: 'ok',
+            date: String(data.date ?? ''),
+            source: 'https://www.frankfurter.app/',
+            usdRates: { USD: 1, ...data.rates },
+          };
+          return fxCache;
+        })
+        .catch(() => {
+          if (fxCache && clock() - fxCache.checked < 86400000) return { ...fxCache, status: 'cached' };
+          return {
+            checked: clock(),
+            status: 'unavailable',
+            date: null,
+            source: 'https://www.frankfurter.app/',
+            usdRates: null,
+          };
+        })
+        .finally(() => {
+          fxInFlight = null;
+        });
+    }
+    if (fxCache && now - fxCache.checked < 21600000) {
+      fxInFlight.catch(() => {});
+      return fxCache;
+    }
     return fxInFlight;
   }
 
@@ -1202,45 +1246,50 @@ export function createLiveTools(fetcher = fetch, clock = Date.now) {
   async function fetchAllModels() {
     const now = clock();
     if (modelsCache && now - modelsCache.checked < 1800000) return modelsCache;
-    if (modelsInFlight) return modelsInFlight;
-    modelsInFlight = fetchJson('https://openrouter.ai/api/v1/models', {}, 6500, 3145728)
-      .then((payload) => {
-        const rows = (Array.isArray(payload?.data) ? payload.data : [])
-          .map((m) => {
-            const prompt = Number(m?.pricing?.prompt);
-            const completion = Number(m?.pricing?.completion);
-            if (
-              !m?.id ||
-              !Number.isFinite(prompt) ||
-              !Number.isFinite(completion) ||
-              prompt < 0 ||
-              completion < 0
-            )
-              return null;
-            const id = stripUnsafeUnicode(m.id).slice(0, 120);
-            return {
-              id,
-              provider: id.split('/')[0] || '',
-              name: stripUnsafeUnicode(m.name || id).slice(0, 90),
-              contextLength: Number(m.context_length) || null,
-              inputPer1MUsd: round(prompt * 1e6, 4),
-              outputPer1MUsd: round(completion * 1e6, 4),
-              free: prompt === 0 && completion === 0,
-              created: Number(m.created) || 0,
-            };
-          })
-          .filter(Boolean);
-        modelsCache = { checked: clock(), status: 'ok', rows };
-        return modelsCache;
-      })
-      .catch(() => {
-        if (modelsCache && clock() - modelsCache.checked < 86400000)
-          return { ...modelsCache, status: 'cached' };
-        return { checked: clock(), status: 'unavailable', rows: [] };
-      })
-      .finally(() => {
-        modelsInFlight = null;
-      });
+    if (!modelsInFlight) {
+      modelsInFlight = fetchJson('https://openrouter.ai/api/v1/models', {}, 6500, 3145728)
+        .then((payload) => {
+          const rows = (Array.isArray(payload?.data) ? payload.data : [])
+            .map((m) => {
+              const prompt = Number(m?.pricing?.prompt);
+              const completion = Number(m?.pricing?.completion);
+              if (
+                !m?.id ||
+                !Number.isFinite(prompt) ||
+                !Number.isFinite(completion) ||
+                prompt < 0 ||
+                completion < 0
+              )
+                return null;
+              const id = stripUnsafeUnicode(m.id).slice(0, 120);
+              return {
+                id,
+                provider: id.split('/')[0] || '',
+                name: stripUnsafeUnicode(m.name || id).slice(0, 90),
+                contextLength: Number(m.context_length) || null,
+                inputPer1MUsd: round(prompt * 1e6, 4),
+                outputPer1MUsd: round(completion * 1e6, 4),
+                free: prompt === 0 && completion === 0,
+                created: Number(m.created) || 0,
+              };
+            })
+            .filter(Boolean);
+          modelsCache = { checked: clock(), status: 'ok', rows };
+          return modelsCache;
+        })
+        .catch(() => {
+          if (modelsCache && clock() - modelsCache.checked < 86400000)
+            return { ...modelsCache, status: 'cached' };
+          return { checked: clock(), status: 'unavailable', rows: [] };
+        })
+        .finally(() => {
+          modelsInFlight = null;
+        });
+    }
+    if (modelsCache && now - modelsCache.checked < 21600000) {
+      modelsInFlight.catch(() => {});
+      return modelsCache;
+    }
     return modelsInFlight;
   }
 

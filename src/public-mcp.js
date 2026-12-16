@@ -781,15 +781,34 @@ export function createPublicMcpServer({
 }
 
 export async function handlePublicMcp(req, res, parsedBody, deps) {
+  // This stateless transport always returns JSON (enableJsonResponse: true, never SSE).
+  // Accept standard JSON-RPC clients that send Accept: application/json, */*, or omit Accept.
+  const rawAccept = String(req.headers.accept ?? '').toLowerCase();
+  if (!rawAccept || rawAccept.includes('*/*') || rawAccept.includes('application/json')) {
+    req.headers.accept = 'application/json, text/event-stream';
+  }
   const mcp = createPublicMcpServer(deps);
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
   });
+  const started = Date.now();
+  const calls = Array.isArray(parsedBody) ? parsedBody : [parsedBody];
   try {
     await mcp.connect(transport);
     await transport.handleRequest(req, res, parsedBody);
   } finally {
+    const durationMs = Date.now() - started;
+    if (deps.telemetry) {
+      for (const c of calls) {
+        deps.telemetry.recordMcp({
+          method: typeof c?.method === 'string' ? c.method : 'invalid',
+          tool: c?.method === 'tools/call' && typeof c?.params?.name === 'string' ? c.params.name : null,
+          status: res.statusCode || 200,
+          durationMs,
+        });
+      }
+    }
     await transport.close().catch(() => {});
     await mcp.close().catch(() => {});
   }

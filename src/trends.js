@@ -71,7 +71,7 @@ export function createTrends(fetcher = fetch, clock = Date.now) {
   async function refresh() {
     const now = clock();
     try {
-      const res = await fetcher(rss, { signal: AbortSignal.timeout(5500), redirect: 'error' });
+      const res = await fetcher(rss, { signal: AbortSignal.timeout(3200), redirect: 'error' });
       if (!res.ok) throw Error('Feed unavailable');
       const items = parseTrends(await readBoundedText(res, 1048576), now);
       if (!items.length) throw Error('No recent items');

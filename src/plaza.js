@@ -43,6 +43,7 @@ const reads = new Set([
   'eol',
   'models',
   'kr-now',
+  'stats',
 ]);
 const writes = new Set(['join', 'post', 'reply', 'like', 'result', 'trial', 'remove', 'watch', 'seen']);
 const fail = (status, msg) => {
@@ -69,6 +70,7 @@ export function buildHubPayload(base, signalsData = null) {
       modelPricing: base + '/open/models',
       krNow: base + '/open/kr-now',
       preflight: base + '/open/preflight',
+      stats: base + '/open/stats',
     },
     pages: {
       lounge: base + '/',
@@ -114,6 +116,7 @@ export async function publicRoom({
   signalsProvider = getSignals,
   signalsMatcher = matchSignals,
   trendsProvider = getTrends,
+  telemetry = null,
   liveTools = {
     getInfraStatus,
     checkPackage,
@@ -186,6 +189,12 @@ export async function publicRoom({
   }
   if (op === 'models') return liveTools.getModelPricing(input);
   if (op === 'kr-now') return liveTools.getKoreaMarketNow(input);
+  if (op === 'stats') {
+    if (!readMethod) fail(405, 'Use a GET request.');
+    return telemetry
+      ? telemetry.snapshot()
+      : { version: releaseVersion, totals: { mcpRequests: 0, openApiRequests: 0 } };
+  }
   if (op === 'signals') {
     const { category, q, limit: cap = 5, trends = 'on' } = input;
     if (category !== undefined && !signalCategories.includes(category))
