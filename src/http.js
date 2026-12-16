@@ -282,7 +282,7 @@ export function createStationServer(local = openStation(), options = {}) {
           }
           if (req.headers.authorization)
             throw new StationError(400, '공개 MCP(/mcp)에는 인증 키를 보내지 마세요.');
-          limit('mcp:' + ip, 120);
+          limit('mcp:' + ip, 60);
           const parsedBody = await body(req, 32768);
           const calls = Array.isArray(parsedBody) ? parsedBody : [parsedBody];
           const upstreamTools = new Set([
@@ -291,8 +291,10 @@ export function createStationServer(local = openStation(), options = {}) {
             'agent_eol',
             'agent_preflight',
           ]);
-          if (calls.some((c) => c?.method === 'tools/call' && upstreamTools.has(c?.params?.name)))
+          if (calls.some((c) => c?.method === 'tools/call' && upstreamTools.has(c?.params?.name))) {
             limit('pkg:' + ip, 30);
+            limit('pkg:global', 90);
+          }
           await handlePublicMcp(req, res, parsedBody, {
             base,
             signalsProvider,
@@ -309,7 +311,7 @@ export function createStationServer(local = openStation(), options = {}) {
         }
 
         if (wellKnownHandler) {
-          limit('doc:' + ip, 120);
+          limit('doc:' + ip, 90);
           telemetry.recordDiscovery(path);
           return json(200, wellKnownHandler(base), {
             'Cache-Control': 'public, max-age=300, stale-while-revalidate=600',
@@ -317,7 +319,7 @@ export function createStationServer(local = openStation(), options = {}) {
           });
         }
         if (readMethod && path === '/openapi.json') {
-          limit('doc:' + ip, 120);
+          limit('doc:' + ip, 90);
           telemetry.recordDiscovery(path);
           return json(200, openApiSpec(base), {
             'Cache-Control': 'public, max-age=300, stale-while-revalidate=600',
@@ -329,7 +331,7 @@ export function createStationServer(local = openStation(), options = {}) {
             'Link',
             '</llms.txt>; rel="help"; type="text/plain", </llms-full.txt>; rel="alternate"; type="text/markdown", </mcp>; rel="service", </.well-known/mcp/server-card.json>; rel="service-meta"; type="application/json", </.well-known/agent-card.json>; rel="describedby"; type="application/json", </openapi.json>; rel="service-desc"; type="application/json", </open/visit>; rel="alternate"; type="application/json", </.well-known/agent-here.json>; rel="describedby"; type="application/json", </activity.xml>; rel="alternate"; type="application/rss+xml"',
           );
-          limit('doc:' + ip, 120);
+          limit('doc:' + ip, 90);
           const [type, content, negotiable] = await publicDocument(
             base,
             path,
@@ -635,7 +637,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     );
   const server = createStationServer(openStation(bucket ? ':memory:' : file), {
     acquirePlaza: bucket
-      ? cloudDatabase(cloudStorage(bucket, 'plaza.sqlite'), { readCacheMs: 2000 })
+      ? cloudDatabase(cloudStorage(bucket, 'plaza.sqlite'), { readCacheMs: 15000 })
       : undefined,
     plaza: bucket
       ? undefined
@@ -646,7 +648,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
               ? file + '.plaza'
               : fileURLToPath(new URL('../data/plaza.sqlite', import.meta.url)),
         ),
-    acquire: bucket ? cloudDatabase(cloudStorage(bucket), { readCacheMs: 1000 }) : undefined,
+    acquire: bucket ? cloudDatabase(cloudStorage(bucket), { readCacheMs: 5000 }) : undefined,
     origin,
     adminHash,
     trustProxy: process.env.AGENT_HERE_TRUST_PROXY === '1',

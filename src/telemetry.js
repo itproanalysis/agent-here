@@ -47,7 +47,7 @@ export function createTelemetry({
     const err = status >= 400;
     if (method) bump(mcpMethods, String(method).slice(0, 48), durationMs, err);
     if (tool) bump(mcpTools, String(tool).slice(0, 48), durationMs, err);
-    if (emitLogs) {
+    if (emitLogs && (tool || err)) {
       console.log(
         JSON.stringify({
           severity: err ? 'WARNING' : 'INFO',

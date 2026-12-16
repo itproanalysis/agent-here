@@ -259,7 +259,7 @@ export async function publicDocument(base, path, read, options = {}) {
   if (path === '/robots.txt')
     return [
       'text/plain',
-      'User-agent: *\nAllow: /\nDisallow: /v1/\nSitemap: ' + base + '/sitemap.xml\n',
+      'User-agent: *\nAllow: /\nDisallow: /v1/\nDisallow: /open/\nSitemap: ' + base + '/sitemap.xml\n',
       false,
     ];
   const db = await read();

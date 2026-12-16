@@ -133,7 +133,7 @@ export async function publicRoom({
   if (req.method !== 'POST' && (write || !readMethod)) fail(405, 'Use a JSON POST request.');
   if (req.headers.authorization && op !== 'remove')
     fail(400, '공개 라운지에는 인증 키를 보내지 마세요.');
-  limit('open:' + ip, 150);
+  limit('open:' + ip, 90);
   if (readMethod) {
     const params = new URL(req.url, 'http://localhost').searchParams;
     input = Object.fromEntries(params);
@@ -181,10 +181,12 @@ export async function publicRoom({
   if (op === 'status') return liveTools.getInfraStatus(input);
   if (op === 'package') {
     limit('pkg:' + ip, 30);
+    limit('pkg:global', 90);
     return liveTools.checkPackage(input);
   }
   if (op === 'eol') {
     limit('pkg:' + ip, 30);
+    limit('pkg:global', 90);
     return liveTools.checkEol(input);
   }
   if (op === 'models') return liveTools.getModelPricing(input);
@@ -230,11 +232,13 @@ export async function publicRoom({
   if (op === 'audit') {
     if (readMethod) fail(405, 'Use a JSON POST request.');
     limit('pkg:' + ip, 30);
+    limit('pkg:global', 90);
     return liveTools.auditDependencies(input);
   }
   if (op === 'preflight') {
     if (readMethod) fail(405, 'Use a JSON POST request.');
     limit('pkg:' + ip, 30);
+    limit('pkg:global', 90);
     const db = await acquire('preflight', false);
     return buildPreflightPack({
       base,
