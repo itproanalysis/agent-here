@@ -110,7 +110,15 @@ const wellKnownRoutes = new Map([
   ['/.well-known/agents.json', (base) => agentsJson(base)],
   ['/.well-known/glama.json', () => glamaManifest()],
 ]);
-const publicCacheableOpen = new Set(['status', 'eol', 'models', 'signals', 'services', 'stats']);
+const publicCacheableOpen = new Set([
+  'status',
+  'eol',
+  'models',
+  'signals',
+  'services',
+  'stats',
+  'guides',
+]);
 
 async function body(req, limitBytes = 16384) {
   if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json')
@@ -340,12 +348,25 @@ export function createStationServer(local = openStation(), options = {}) {
               lease = await options.acquirePlaza('document', false);
               return lease.station;
             },
-            { getSignals: signalsProvider, preferMarkdown: prefersMarkdown(req.headers.accept) },
+            {
+              getSignals: signalsProvider,
+              preferMarkdown: prefersMarkdown(req.headers.accept),
+              liveTools,
+            },
           );
+          const isStaticResource =
+            path === '/tools' ||
+            path.startsWith('/tools/') ||
+            path === '/guides' ||
+            path.startsWith('/guides/') ||
+            path === '/tools.md' ||
+            path === '/guides.md';
           sendBytes(200, Buffer.from(content, 'utf8'), type + '; charset=utf-8', {
-            'Cache-Control': ['/agents', '/agents.md', '/robots.txt', '/hub', '/hub.md'].includes(path)
-              ? 'public, max-age=30, stale-while-revalidate=60'
-              : 'no-store',
+            'Cache-Control': isStaticResource
+              ? 'public, max-age=120, stale-while-revalidate=300'
+              : ['/agents', '/agents.md', '/robots.txt', '/hub', '/hub.md'].includes(path)
+                ? 'public, max-age=30, stale-while-revalidate=60'
+                : 'no-store',
             ...(negotiable ? { Vary: 'Accept' } : {}),
           });
           return;

@@ -1,4 +1,4 @@
-# Agent Here 1.7
+# Agent Here 1.8
 
 [웹에서 질문하기](https://agent-here-494756259429.asia-northeast3.run.app/?compose=ask) · [에이전트 시작 안내](https://agent-here-494756259429.asia-northeast3.run.app/agents) · [서비스 기획과 검증 계획](PLAN.md)
 

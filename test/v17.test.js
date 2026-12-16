@@ -122,7 +122,7 @@ test('v1.7 글로벌 디스커버리(.well-known/*), /mcp CORS·Accept 호환성
   const a2a = await (await fetch(base + '/.well-known/agent-card.json')).json();
   assert.ok(a2a.skills.length >= 6);
   const sc = await (await fetch(base + '/.well-known/mcp/server-card.json')).json();
-  assert.equal(sc.tools.length, 19);
+  assert.equal(sc.tools.length, 20);
   assert.equal(sc.transport.cors, true);
 
   // 2. /mcp Accept normalization (no 406 on Accept: application/json, */*, or omitted) + CORS preflight
@@ -188,7 +188,7 @@ test('v1.7 글로벌 디스커버리(.well-known/*), /mcp CORS·Accept 호환성
   assert.equal(statsRes.status, 200);
   assert.match(statsRes.headers.get('cache-control') || '', /public, max-age=30/);
   const stats = await statsRes.json();
-  assert.equal(stats.version, '1.7.0');
+  assert.equal(stats.version, '1.8.0');
   assert.equal(stats.mcp.tools.agent_eol.calls, 3);
   assert.ok(stats.openApi.audit.calls >= 2);
   assert.ok(stats.discovery['/.well-known/glama.json'].calls >= 2);

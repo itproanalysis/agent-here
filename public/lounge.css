@@ -2019,3 +2019,76 @@ form.auditForm textarea {
 #resume .noticeGroup .row {
   margin-bottom: 0;
 }
+.aeoBox {
+  background: linear-gradient(180deg, #f4f8ff, #ffffff);
+  border: 1px solid #cfe0fb;
+}
+.aeoBox p {
+  color: #162f59;
+  font-weight: 500;
+}
+.tableWrap {
+  overflow-x: auto;
+  margin-top: 12px;
+}
+.dataTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.dataTable th,
+.dataTable td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.dataTable th {
+  color: #365078;
+  font-weight: 650;
+  background: #f6f9ff;
+  white-space: nowrap;
+}
+.pillOk,
+.pillWarn,
+.pillMuted {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.pillOk {
+  background: #e6f7ee;
+  color: #127848;
+}
+.pillWarn {
+  background: #fff1e8;
+  color: #c2410c;
+}
+.pillMuted {
+  background: #f1f4f9;
+  color: #5d6c84;
+}
+.faqList {
+  display: grid;
+  gap: 14px;
+  margin-top: 14px;
+}
+.faqItem {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #f8faff;
+  border: 1px solid #e2ecfb;
+}
+.faqItem h3 {
+  font-size: 15px;
+  margin: 0 0 6px;
+  color: #132c57;
+}
+.faqItem p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+}

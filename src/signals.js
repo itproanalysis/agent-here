@@ -36,6 +36,14 @@ const SOURCES = {
     feed: 'https://blog.github.com/changelog/feed/',
     kind: 'rss',
   },
+  cloud_releases: {
+    id: 'cloud_releases',
+    label: '클라우드 · 인프라 릴리스',
+    provider: 'AWS What’s New',
+    home: 'https://aws.amazon.com/new/',
+    feed: 'https://aws.amazon.com/about-aws/whats-new/recent/feed/',
+    kind: 'aws',
+  },
 };
 
 export const signalCategories = [...Object.keys(SOURCES), 'kr_trends'];
@@ -202,6 +210,35 @@ export function parseGitHubChangelog(xml, now) {
     .slice(0, 6);
 }
 
+export function parseAwsWhatsNew(xml, now) {
+  if (xml.length > 1000000 || /<!DOCTYPE/i.test(xml)) throw Error('Invalid feed');
+  const parser = new XMLParser({ parseTagValue: false, processEntities: false });
+  const items = parser.parse(xml).rss?.channel?.item;
+  if (!items) throw Error('Missing items');
+  return [items]
+    .flat()
+    .flatMap((item) => {
+      const title = stripUnsafeUnicode(decodeEntities(String(item?.title ?? '')))
+        .trim()
+        .slice(0, 140);
+      const url = safeHttps(item?.link);
+      const published = Date.parse(item?.pubDate ?? '');
+      if (!title || !url || !Number.isFinite(published) || published > now + 300000) return [];
+      const summary = stripHtml(item?.description ?? '', 160) || 'AWS 공식 클라우드 신규 릴리스';
+      return [
+        {
+          category: 'cloud_releases',
+          provider: 'AWS What’s New',
+          title,
+          url,
+          summary,
+          published,
+        },
+      ];
+    })
+    .slice(0, 6);
+}
+
 // Fetch curated, no-auth public feeds only. Never send user queries, keys, or tasks upstream.
 export function createSignals(fetcher = fetch, clock = Date.now, trendsProvider = getTrends) {
   const cache = new Map();
@@ -226,7 +263,9 @@ export function createSignals(fetcher = fetch, clock = Date.now, trendsProvider 
             ? parseGeekNews(await readBoundedText(res, 1048576), now)
             : source.kind === 'hf'
               ? parseHuggingFace(await readBoundedText(res, 1048576), now)
-              : parseGitHubChangelog(await readBoundedText(res, 1048576), now);
+              : source.kind === 'aws'
+                ? parseAwsWhatsNew(await readBoundedText(res, 1048576), now)
+                : parseGitHubChangelog(await readBoundedText(res, 1048576), now);
       if (!items.length) throw Error('Empty feed');
       const entry = {
         id: source.id,
@@ -306,8 +345,8 @@ export function createSignals(fetcher = fetch, clock = Date.now, trendsProvider 
     const ids = category
       ? [category]
       : includeTrends
-        ? ['tech_kr', 'global_ai', 'ai_research', 'dev_changes', 'kr_trends']
-        : ['tech_kr', 'global_ai', 'ai_research', 'dev_changes'];
+        ? ['tech_kr', 'global_ai', 'ai_research', 'dev_changes', 'cloud_releases', 'kr_trends']
+        : ['tech_kr', 'global_ai', 'ai_research', 'dev_changes', 'cloud_releases'];
     const rawSections = (await Promise.all(ids.map(fetchCategory))).filter(Boolean);
     const queryText = typeof q === 'string' ? q.trim() : '';
     const score = queryText ? matcher(queryText) : null;

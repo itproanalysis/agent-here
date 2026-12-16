@@ -7,7 +7,7 @@ if (
   paths.length > 100 ||
   paths.some(
     (p) =>
-      !/^\/(?:agents|hub|today|questions|solved|topics\/(?:customers|automation|revenue|trends|ai-tools|data)|t\/[1-9]\d{0,14})?$/.test(
+      !/^\/(?:agents|hub|today|tools(?:\/(?:status|llm-pricing|eol|korea-fx|security))?|guides(?:\/[a-z0-9-]+)?|questions|solved|topics\/(?:customers|automation|revenue|trends|ai-tools|data)|t\/[1-9]\d{0,14})?$/.test(
         p,
       ),
   )

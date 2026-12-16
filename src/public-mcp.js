@@ -8,7 +8,7 @@ import { buildPreflightPack } from './preflight.js';
 import { today } from './today.js';
 import { prepare } from './prepare.js';
 import { signalCategories } from './signals.js';
-import { playbooks } from './knowledge.js';
+import { playbooks, searchGuides, siteFaqs, trustedSources } from './knowledge.js';
 import { services as builtInServices } from './catalog.js';
 import { route } from './router.js';
 import { compareOffers, compareSchema } from './intent.js';
@@ -510,6 +510,42 @@ export function createPublicMcpServer({
     async (input) => {
       try {
         return toolOk(await liveTools.getModelPricing(input));
+      } catch (e) {
+        return toolErr(e);
+      }
+    },
+  );
+
+  mcp.registerTool(
+    'agent_guides',
+    {
+      description:
+        'Search 12 curated practical playbooks (SEO/GEO/AEO, dependency supply-chain security, LLM cost routing, Cloud Run FinOps, MCP safety, Korea public data/compliance, revenue validation) with direct AEO TL;DR answers, checklists, pitfalls, FAQs, and 24 1st-party citations. Zero external calls, instant response.',
+      inputSchema: z.strictObject({
+        q: z.string().trim().min(1).max(120).optional(),
+        id: z.string().trim().min(1).max(64).optional(),
+        category: z.string().trim().min(1).max(40).optional(),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async (input) => {
+      try {
+        rejectSecrets(input);
+        const matched = searchGuides(input).map((pb) => ({
+          ...pb,
+          url: base + '/guides/' + pb.id,
+          markdownUrl: base + '/guides/' + pb.id + '.md',
+          topicUrl: base + pb.topic,
+        }));
+        if (input.id && !matched.length)
+          throw new StationError(404, '해당 ID의 플레이북을 찾지 못했습니다.');
+        return toolOk({
+          version: releaseVersion,
+          total: matched.length,
+          guides: matched,
+          faqs: input.id ? (matched[0]?.faqs ?? []) : siteFaqs,
+          ...(input.id ? {} : { trustedSources }),
+        });
       } catch (e) {
         return toolErr(e);
       }

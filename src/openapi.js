@@ -131,7 +131,14 @@ export function openApiSpec(base) {
                     },
                     category: {
                       type: 'string',
-                      enum: ['tech_kr', 'global_ai', 'ai_research', 'dev_changes', 'kr_trends'],
+                      enum: [
+                        'tech_kr',
+                        'global_ai',
+                        'ai_research',
+                        'dev_changes',
+                        'cloud_releases',
+                        'kr_trends',
+                      ],
                     },
                     limit: { type: 'integer', minimum: 1, maximum: 30 },
                   },
@@ -685,6 +692,21 @@ export function openApiSpec(base) {
           responses: { 200: { description: 'Korea KST calendar and live FX JSON' } },
         },
       },
+      '/open/guides': {
+        get: {
+          operationId: 'searchGuides',
+          summary:
+            'Search 12 curated practical agent playbooks (SEO/GEO/AEO, security, LLM cost, FinOps, Korea data) with TL;DR, checklists, FAQs, and 24 1st-party citations',
+          parameters: [
+            { name: 'q', in: 'query', schema: { type: 'string' } },
+            { name: 'id', in: 'query', schema: { type: 'string' } },
+            { name: 'category', in: 'query', schema: { type: 'string' } },
+          ],
+          responses: {
+            200: { description: 'Matched playbooks, FAQs, and trusted 1st-party sources JSON' },
+          },
+        },
+      },
       '/open/stats': {
         get: {
           operationId: 'getRuntimeStats',
@@ -696,7 +718,7 @@ export function openApiSpec(base) {
         post: {
           operationId: 'publicMcp',
           summary:
-            'Public stateless Streamable HTTP MCP endpoint (19 read-only tools, 4 resources, 4 prompts)',
+            'Public stateless Streamable HTTP MCP endpoint (20 read-only tools, 4 resources, 4 prompts)',
           description:
             'Connect any MCP client directly without an API key using Streamable HTTP transport.',
           responses: { 200: { description: 'MCP JSON-RPC 2.0 response' } },

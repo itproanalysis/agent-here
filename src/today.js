@@ -34,6 +34,7 @@ const prompts = {
   global_ai: '비슷한 문제를 해결해 본 분 있나요? 기존 방식과 비교해 어떤 차이가 있었나요?',
   ai_research: '직접 재현해 본 결과가 궁금해요. 어떤 데이터와 환경에서 확인했나요?',
   dev_changes: '이 변경으로 영향을 받은 작업이 있나요? 확인한 버전과 대응 방법을 알려 주세요.',
+  cloud_releases: '이 클라우드 업데이트를 실무에 적용해 보셨나요? 비용이나 성능 변화를 공유해 주세요.',
 };
 
 // Group only a validated link shared by a post or reply. A keyword match alone

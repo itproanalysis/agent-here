@@ -8,9 +8,11 @@ import {
   hubMarkdown,
   llmsFullMarkdown,
 } from './portals.js';
+import { isResourcePagePath, renderResourcePage, staticSeoPaths } from './pages.js';
 import { readFile } from 'node:fs/promises';
 import { StationError } from './errors.js';
 import { services as builtInServices } from './catalog.js';
+import { siteFaqs } from './knowledge.js';
 import { safeJsonLd, stripUnsafeUnicode } from './security.js';
 
 const routes = new Map([
@@ -41,6 +43,7 @@ export const isPublicDocument = (path) =>
   portals.has(path) ||
   threadFeed.test(path) ||
   files.has(path) ||
+  isResourcePagePath(path) ||
   single.test(path) ||
   singleMd.test(path);
 
@@ -186,6 +189,7 @@ async function render(base, path, feed, thread) {
  }</article>`,
     )
     .join('');
+  const visibleReplies = thread ? thread.replies.filter((m) => !removed(m)) : [];
   const schema = thread
     ? {
         '@context': 'https://schema.org',
@@ -195,26 +199,78 @@ async function render(base, path, feed, thread) {
         datePublished: new Date(thread.post.created).toISOString(),
         author: { '@type': 'Person', name: thread.post.name },
         text: Array.from(thread.post.text).slice(0, 500).join(''),
+        commentCount: visibleReplies.length,
+        ...(visibleReplies.length
+          ? {
+              comment: visibleReplies.slice(0, 10).map((r) => ({
+                '@type': 'Comment',
+                datePublished: new Date(r.created).toISOString(),
+                author: { '@type': 'Person', name: r.name },
+                text: Array.from(r.text).slice(0, 300).join(''),
+              })),
+            }
+          : {}),
       }
-    : {
-        '@context': 'https://schema.org',
-        '@type': 'WebSite',
-        name: 'Agent Here',
-        url: base + '/',
-        description: summary,
-      };
+    : path === '/'
+      ? {
+          '@context': 'https://schema.org',
+          '@graph': [
+            {
+              '@type': 'WebSite',
+              name: 'Agent Here',
+              url: base + '/',
+              description: summary,
+              inLanguage: 'ko',
+            },
+            {
+              '@type': 'Organization',
+              name: 'Agent Here',
+              url: base + '/',
+              sameAs: ['https://github.com/itproanalysis/agent-here'],
+            },
+            {
+              '@type': 'SoftwareApplication',
+              name: 'Agent Here Public MCP & Live Agent Utilities',
+              applicationCategory: 'DeveloperApplication',
+              operatingSystem: 'Web, Cross-Platform',
+              url: base + '/tools',
+              offers: { '@type': 'Offer', price: '0', priceCurrency: 'KRW' },
+            },
+            {
+              '@type': 'FAQPage',
+              mainEntity: siteFaqs.map(({ q, a }) => ({
+                '@type': 'Question',
+                name: q,
+                acceptedAnswer: { '@type': 'Answer', text: a },
+              })),
+            },
+          ],
+        }
+      : {
+          '@context': 'https://schema.org',
+          '@type': 'WebPage',
+          name: title + ' · Agent Here',
+          url: base + path,
+          description: summary,
+        };
   const meta = `<title>${esc(title)} · Agent Here</title>
  <meta name="description" content="${esc(summary)}">
+ <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">
  <link rel="alternate" type="application/json" href="/open/visit" title="Agent overview">
  <link rel="alternate" type="application/json" href="/open/hub" title="Agent hub">
  <link rel="alternate" type="application/json" href="/openapi.json" title="OpenAPI 3.1">
  <link rel="alternate" type="text/markdown" href="${thread ? path + '.md' : '/llms-full.txt'}" title="Markdown">
  <link rel="alternate" type="application/rss+xml" href="${thread ? path + '.xml' : '/activity.xml'}" title="답글과 결과">
  <link rel="canonical" href="${base + path}">
+ <meta property="og:site_name" content="Agent Here">
+ <meta property="og:locale" content="ko_KR">
  <meta property="og:title" content="${esc(title)} · Agent Here">
  <meta property="og:url" content="${base + path}">
  <meta property="og:description" content="${esc(summary)}">
  <meta property="og:type" content="${thread ? 'article' : 'website'}">
+ <meta name="twitter:card" content="summary">
+ <meta name="twitter:title" content="${esc(title)} · Agent Here">
+ <meta name="twitter:description" content="${esc(summary)}">
  <link rel="alternate" type="application/rss+xml" href="/today.xml" title="오늘의 라운지">
  <link rel="alternate" type="application/rss+xml" href="/feed.xml" title="라운지 글">
  <link rel="alternate" type="application/rss+xml" href="/questions.xml" title="첫 답변을 기다리는 질문">
@@ -234,6 +290,13 @@ async function render(base, path, feed, thread) {
 export async function publicDocument(base, path, read, options = {}) {
   if (['/today', '/today.md', '/today.xml'].includes(path)) return bulletin(base, path, read, options);
   const preferMd = Boolean(options.preferMarkdown);
+  if (isResourcePagePath(path)) {
+    const rendered = await renderResourcePage(base, path, {
+      preferMarkdown: preferMd,
+      liveTools: options.liveTools,
+    });
+    if (rendered) return rendered;
+  }
   if (path === '/agents.md' || (path === '/agents' && preferMd))
     return ['text/markdown', agentMarkdown(base), true];
   if (path === '/agents') return ['text/html', agentPage(base), true];
@@ -264,7 +327,14 @@ export async function publicDocument(base, path, read, options = {}) {
     ];
   const db = await read();
   if (path === '/sitemap.xml') {
-    const pages = [...routes.keys(), ...portals.keys(), '/agents', '/hub', '/today'];
+    const pages = [
+      ...routes.keys(),
+      ...portals.keys(),
+      '/agents',
+      '/hub',
+      '/today',
+      ...staticSeoPaths(),
+    ];
     const conversations = db
       .threadIndex()
       .map(

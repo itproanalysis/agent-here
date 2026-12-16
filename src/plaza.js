@@ -6,7 +6,7 @@ import { StationError } from './errors.js';
 import { getTrends } from './trends.js';
 import { getSignals, matchSignals, signalCategories } from './signals.js';
 import { loungeSchemas } from './lounge.js';
-import { playbooks, trustedSources } from './knowledge.js';
+import { playbooks, searchGuides, siteFaqs, trustedSources } from './knowledge.js';
 import { services as builtInServices } from './catalog.js';
 import { portals } from './portals.js';
 import { buildContextPack } from './openapi.js';
@@ -44,6 +44,7 @@ const reads = new Set([
   'models',
   'kr-now',
   'stats',
+  'guides',
 ]);
 const writes = new Set(['join', 'post', 'reply', 'like', 'result', 'trial', 'remove', 'watch', 'seen']);
 const fail = (status, msg) => {
@@ -70,10 +71,13 @@ export function buildHubPayload(base, signalsData = null) {
       modelPricing: base + '/open/models',
       krNow: base + '/open/kr-now',
       preflight: base + '/open/preflight',
+      guides: base + '/open/guides',
       stats: base + '/open/stats',
     },
     pages: {
       lounge: base + '/',
+      tools: base + '/tools',
+      guides: base + '/guides',
       hub: base + '/hub',
       hubMarkdown: base + '/hub.md',
       agents: base + '/agents',
@@ -196,6 +200,25 @@ export async function publicRoom({
     return telemetry
       ? telemetry.snapshot()
       : { version: releaseVersion, totals: { mcpRequests: 0, openApiRequests: 0 } };
+  }
+  if (op === 'guides') {
+    const q = typeof input.q === 'string' ? input.q.trim().slice(0, 120) : undefined;
+    const id = typeof input.id === 'string' ? input.id.trim().slice(0, 64) : undefined;
+    const category = typeof input.category === 'string' ? input.category.trim().slice(0, 40) : undefined;
+    const matched = searchGuides({ q, id, category }).map((pb) => ({
+      ...pb,
+      url: base + '/guides/' + pb.id,
+      markdownUrl: base + '/guides/' + pb.id + '.md',
+      topicUrl: base + pb.topic,
+    }));
+    if (id && !matched.length) fail(404, '해당 ID의 플레이북을 찾지 못했습니다.');
+    return {
+      version: releaseVersion,
+      total: matched.length,
+      guides: matched,
+      faqs: id ? (matched[0]?.faqs ?? []) : siteFaqs,
+      trustedSources: id ? undefined : trustedSources,
+    };
   }
   if (op === 'signals') {
     const { category, q, limit: cap = 5, trends = 'on' } = input;
